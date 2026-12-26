@@ -1,0 +1,77 @@
+{
+  "expo": {
+    "name": "Pal",
+    "slug": "pal",
+    "scheme": "pal",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "backgroundColor": "#F6F7F9",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "family.pal.app",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Pal listens while you are talking to it, or recording a voice message.",
+        "NSCameraUsageDescription": "Pal uses the camera when you scan a report or prescription.",
+        "NSPhotoLibraryUsageDescription": "Pal opens a photo you choose, to read a report or prescription.",
+        "NSLocalNetworkUsageDescription": "Pal connects to its server on your network while in development.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "family.pal.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#D95F57"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "@livekit/react-native-expo-plugin",
+      "@config-plugins/react-native-webrtc",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/AnekDevanagari-Bold.ttf",
+            "./assets/fonts/AnekDevanagari-Medium.ttf",
+            "./assets/fonts/AnekDevanagari-SemiBold.ttf",
+            "./assets/fonts/AnekKannada-Bold.ttf",
+            "./assets/fonts/AnekKannada-Medium.ttf",
+            "./assets/fonts/AnekKannada-SemiBold.ttf",
+            "./assets/fonts/Urbanist-Bold.ttf",
+            "./assets/fonts/Urbanist-ExtraBold.ttf",
+            "./assets/fonts/Urbanist-Medium.ttf",
+            "./assets/fonts/Urbanist-SemiBold.ttf"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F3E6E4",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160
+        }
+      ],
+      "expo-audio",
+      "expo-image-picker",
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

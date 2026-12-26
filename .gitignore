@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+data/
+.venv/
+__pycache__/
+node_modules/
+.expo/
+mobile/ios/
+mobile/android/
+.DS_Store
+*.egg-info/
