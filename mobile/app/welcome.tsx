@@ -8,7 +8,7 @@ import { drawnFaces, Face, Picture } from '@/components/Picture';
 import { Button, Card, Choices, Field, Holder, Item, Note, Problem, RoundButton, s, T } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useAction } from '@/hooks/useData';
-import { api } from '@/lib/api';
+import { api, Refused } from '@/lib/api';
 import { languageName, languages } from '@/lib/languages';
 import { color, tint, type Tint } from '@/lib/theme';
 import type { Invited } from '@/lib/types';
@@ -29,6 +29,7 @@ export default function Welcome() {
   const [codes, setCodes] = useState<Codes>('off');
   const [phone, setPhone] = useState('');
   const [digits, setDigits] = useState('');
+  const [wrong, setWrong] = useState(false);
   const [proof, setProof] = useState('');
   const [known, setKnown] = useState<Known[]>([]);
   const [language, setLanguage] = useState('');
@@ -45,13 +46,14 @@ export default function Welcome() {
   useEffect(() => { api.get<{ codes: Codes }>('/signin').then((r) => setCodes(r.codes)).catch(() => {}); }, []);
 
   const sendCode = () => run('send', async () => {
+    setWrong(false);
     const r = await api.post<{ codes: Codes }>('/signin/start', { phone: phoneNumber(phone) });
     setCodes(r.codes);
     setDigits('');
     if (step !== 'code') go('code');
   });
   const check = () => run('check', async () => {
-    const r = await api.post<{ proof: string; people: Known[] }>('/signin/check', { phone: phoneNumber(phone), code: digits });
+    const r = await api.post<{ proof: string; people: Known[] }>('/signin/check', { phone: phoneNumber(phone), code: digits }).catch((e) => { if (e instanceof Refused && e.status === 422) setWrong(true); throw e; });
     setProof(r.proof);
     setKnown(r.people);
     // The code is used up, so Back goes to the number rather than here.
@@ -148,18 +150,24 @@ export default function Welcome() {
   if (step === 'code') {
     return page(
       <>
-        {title('Enter the code', codes === 'sms' ? `Sent to ${phoneNumber(phone)}` : 'Text messages aren’t set up on this server yet, so the code is in the window where the server runs.')}
+        {wrong ? title('That code didn’t match', codes === 'sms' ? 'Check the text message and try once more.' : 'Check the window where the server runs, and try once more.') : title('Enter the code', codes === 'sms' ? `Sent to ${phoneNumber(phone)}` : 'Text messages aren’t set up on this server yet, so the code is in the window where the server runs.')}
         <View>
           <View style={{ flexDirection: 'row', gap: 8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <View key={i} style={{ flex: 1, height: 64, borderRadius: 16, backgroundColor: color.white, borderWidth: 2, borderColor: i === digits.length ? color.teal : color.line, alignItems: 'center', justifyContent: 'center' }}><T v="big" maxFontSizeMultiplier={1.1}>{digits[i] ?? ''}</T></View>
+              <View key={i} style={{ flex: 1, height: 64, borderRadius: 16, backgroundColor: color.white, borderWidth: 2, borderColor: wrong ? color.coralDeep : i === digits.length ? color.teal : color.line, alignItems: 'center', justifyContent: 'center' }}><T v="big" maxFontSizeMultiplier={1.1}>{digits[i] ?? ''}</T></View>
             ))}
           </View>
-          <TextInput accessibilityLabel="Code" autoFocus value={digits} onChangeText={(t) => setDigits(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="sms-otp" caretHidden style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, color: 'transparent', opacity: 0.02 }} />
+          <TextInput accessibilityLabel="Code" autoFocus value={digits} onChangeText={(t) => { setWrong(false); clear(); setDigits(t.replace(/\D/g, '').slice(0, 6)); }} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="sms-otp" caretHidden style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, color: 'transparent', opacity: 0.02 }} />
         </View>
-        <Pressable accessibilityRole="button" onPress={sendCode} disabled={!!busy} style={{ minHeight: 44, justifyContent: 'center' }}><T v="label" center tone={color.coralDeep}>{busy === 'send' ? 'Sending…' : 'Send it again'}</T></Pressable>
+        {wrong ? (
+          <>
+            <Button look="white" title="Clear and type again" onPress={() => { setWrong(false); clear(); setDigits(''); }} />
+            <Button look="white" title="Send a new code" busy={busy === 'send'} onPress={sendCode} />
+            <Pressable accessibilityRole="button" onPress={() => { setWrong(false); setDigits(''); back(); }} style={{ minHeight: 44, justifyContent: 'center' }}><T v="label" center tone={color.coralDeep}>My number is wrong</T></Pressable>
+          </>
+        ) : <Pressable accessibilityRole="button" onPress={sendCode} disabled={!!busy} style={{ minHeight: 44, justifyContent: 'center' }}><T v="label" center tone={color.coralDeep}>{busy === 'send' ? 'Sending…' : 'Send it again'}</T></Pressable>}
       </>,
-      <Button title="Continue" busy={busy === 'check'} disabled={digits.length < 6} onPress={check} />,
+      <Button title={wrong ? 'Try again' : 'Continue'} busy={busy === 'check'} disabled={digits.length < 6} onPress={check} />,
     );
   }
   if (step === 'who') {

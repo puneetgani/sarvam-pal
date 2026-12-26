@@ -8,7 +8,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import config, db, memory, outside, sarvam
 
@@ -24,6 +24,8 @@ class Context:
     on_action: Callable[[dict | None], Awaitable[None]] | None = None
     pending: dict | None = field(default=None)
     public: bool = False  # the family chat, where everyone reads the answer
+    call_id: str | None = None
+    after: bool = False  # the call is over, and this is only writing down what was said
 
 
 @dataclass
@@ -102,6 +104,8 @@ async def execute(ctx: Context, name: str, args: dict) -> dict:
     category=s("'health' for anything about the body, illness or medicine.", enum=["general", "health"]),
 )
 async def remember(ctx, text, private=False, category="general"):
+    if db.looks_secret(text):
+        raise ToolError("Pal never keeps PINs, passwords or codes. Tell them so, and that they should not share it with anyone.")
     m = await memory.remember(ctx.person, text, "Told Pal", private, category)
     return {"saved": m["text"], "private": bool(m["private"])}
 
@@ -138,16 +142,21 @@ async def add_need(ctx, item, quantity="", for_whom="me"):
 
 
 @tool(
-    "Mark something on the Shop list as being picked up by the person you are talking to, or as bought.",
+    "Mark something on the Shop list as being picked up by the person you are talking to, as bought, or as not needed after all.",
     ["item", "status"],
     item=s("Item as written on the list."),
-    status=s("What changed.", enum=["claimed", "done", "open"]),
+    status=s("What changed.", enum=["claimed", "done", "open", "not_needed"]),
 )
 async def update_need(ctx, item, status):
     open_needs = db.rows("SELECT * FROM needs WHERE family_id=? AND status!='done'", ctx.person["family_id"])
     hit = [n for n in open_needs if item.lower() in n["item"].lower() or n["item"].lower() in item.lower()]
     if len(hit) != 1:
         raise ToolError(f"Not sure which item. On the list: {', '.join(n['item'] for n in open_needs) or 'nothing'}.")
+    if status == "not_needed":
+        if hit[0]["status"] == "claimed":
+            raise ToolError("Someone is already getting that. Offer to pass them a message.")
+        db.run("DELETE FROM needs WHERE id=?", hit[0]["id"])
+        return {"item": hit[0]["item"], "status": "taken off the list"}
     set_need(hit[0]["id"], status, ctx.person["id"])
     return {"item": hit[0]["item"], "status": status}
 
@@ -237,15 +246,36 @@ async def add_event(ctx, title, date, time, for_whom="me", place="", kind="event
     return {"added": title, "day": starts.strftime("%A %d %B"), "time": time, "clashes_with": clash}
 
 
-@tool("See what is on the family calendar.", ["from_date", "to_date"], from_date=s("YYYY-MM-DD"), to_date=s("YYYY-MM-DD, included"))
-async def see_calendar(ctx, from_date, to_date):
+@tool(
+    "See what is on the family calendar. Leave the dates out for the next 7 days, which is what 'this week' means.",
+    [],
+    from_date=s("YYYY-MM-DD, only for other dates."),
+    to_date=s("YYYY-MM-DD, included."),
+)
+async def see_calendar(ctx, from_date="", to_date=""):
+    first = datetime.fromisoformat(from_date).date() if from_date else db.now().date()
+    last = datetime.fromisoformat(to_date).date() if to_date else first + timedelta(days=6)
+    if last < first:
+        raise ToolError("The last day is before the first. Look again.")
+    log.info("calendar from %s to %s", first, last)
     names = {p["id"]: p["name"] for p in db.family(ctx.person["family_id"])}
-    return {
-        "events": [
-            {"title": e["title"], "who": names.get(e["person_id"], "everyone"), "starts": e["starts_at"][:16], "place": e["place"], "note": e["note"]}
-            for e in db.events_between(ctx.person["family_id"], from_date, to_date + "T99")
-        ]
-    }
+
+    def plain(e):
+        day = datetime.fromisoformat(e["starts_at"])
+        return {
+            "title": e["title"],
+            "who": names.get(e["person_id"], "everyone"),
+            "starts": day.strftime("%A %d %B, %H:%M"),
+            "place": e["place"],
+            "note": e["note"],
+        }
+
+    found = [plain(e) for e in db.events_between(ctx.person["family_id"], first.isoformat(), last.isoformat() + "T99")]
+    out = {"today": db.now().strftime("%A %d %B %Y"), "looked_from": first.strftime("%A %d %B %Y"), "looked_to": last.strftime("%A %d %B %Y"), "events": found}
+    if not found:
+        later = db.events_between(ctx.person["family_id"], db.now().isoformat(), "9999")[:3]
+        out |= {"note": "The calendar opened fine. Nothing is planned on those days.", "coming_up_next": [plain(e) for e in later]}
+    return out
 
 
 # Health
@@ -309,6 +339,74 @@ def ask_owner(asker: dict, owner: dict, question: str) -> None:
         db.insert("requests", owner_id=owner["id"], asker_id=asker["id"], question=question)
 
 
+# Stories, days and blood pressure
+
+
+@tool(
+    "Keep a story from this person's life that they just told, in their own words. It stays theirs until they agree to share it.",
+    ["title", "story"],
+    title=s("A few English words, e.g. 'Diwali at my grandmother's house'."),
+    story=s("What they told, in their own words and language, as fully as they told it."),
+)
+async def save_story(ctx, title, story):
+    if db.looks_secret(story):
+        raise ToolError("There is a PIN or password in that. Pal never keeps those.")
+    language = await sarvam.detect_language(story, ctx.person["language"])
+    english = await sarvam.translate(story, language, "en-IN")
+    if ctx.call_id and db.row("SELECT 1 FROM clips WHERE call_id=? AND title=?", ctx.call_id, title):
+        return {"kept": title}
+    c = db.insert("clips", person_id=ctx.person["id"], kind="story", title=title, text=story, english=english, language=language, call_id=ctx.call_id)
+    if ctx.after:  # the call is over, so there is nobody to ask
+        return {"kept": title}
+    return await propose(ctx, "story", {"id": c["id"]}, f"Let the family have this story: {title}")
+
+
+@tool(
+    "Write down a blood pressure reading this person just read out from their machine.",
+    ["upper", "lower"],
+    upper={"type": "integer", "description": "The upper number, e.g. 130."},
+    lower={"type": "integer", "description": "The lower number, e.g. 82."},
+)
+async def log_bp(ctx, upper, lower):
+    upper, lower = int(upper), int(lower)
+    if not (60 <= upper <= 260 and 30 <= lower <= 160 and lower < upper):
+        raise ToolError("Those numbers don't look right. Ask them to read both again, the upper one first.")
+    last = db.row("SELECT * FROM readings WHERE person_id=? ORDER BY at DESC", ctx.person["id"])
+    if not last or (last["upper"], last["lower"]) != (upper, lower) or last["at"][:10] != db.today():
+        db.insert("readings", person_id=ctx.person["id"], upper=upper, lower=lower, at=db.now_iso(), by_id=ctx.person["id"])
+    out = {"written_down": f"{upper} over {lower}", "note": "Do not say whether it is good or bad. Only the doctor decides that."}
+    if upper >= 180 or lower >= 120:
+        out["note"] = (
+            "This is very high. Tell them calmly to sit, rest five minutes and measure again. If it is still this high, or they have chest pain, "
+            "trouble breathing, weakness or trouble speaking, they should ring 112 now."
+        )
+    return out
+
+
+@tool(
+    "Remember a birthday, anniversary or festival, to remind the family a week before.",
+    ["title", "month", "day"],
+    title=s("In English, e.g. 'Chachu's birthday'."),
+    month={"type": "integer", "description": "1 to 12"},
+    day={"type": "integer", "description": "1 to 31"},
+    whose=s("Family member's name, if it is about one person."),
+)
+async def add_big_day(ctx, title, month, day, whose=""):
+    datetime(2024, int(month), int(day))  # a leap year, so every real day passes
+    p = db.find_person(ctx.person["family_id"], whose, ctx.person) if whose else None
+    if not db.row("SELECT 1 FROM big_days WHERE family_id=? AND lower(title)=lower(?)", ctx.person["family_id"], title):
+        db.insert(
+            "big_days",
+            family_id=ctx.person["family_id"],
+            title=title,
+            month=int(month),
+            day=int(day),
+            person_id=p["id"] if p else None,
+            created_by=ctx.person["id"],
+        )
+    return {"remembered": title}
+
+
 # When someone is hurt
 
 
@@ -331,7 +429,9 @@ async def call_for_help(ctx, what_happened):
     if viewers:
         raise_alarm(ctx.person, what_happened, viewers)
         names = ", ".join(db.person(v)["name"] for v in viewers)
-        return {"told": names, "note": "It shows in their app now. No phone has been rung. Tell them to call 112 if it is serious."}
+        rings = db.row("SELECT 1 FROM trust WHERE person_id=? AND ring=1", ctx.person["id"])
+        what = "Pal is ringing them one after another now." if rings else "No phone has been rung."
+        return {"told": names, "note": f"It shows in their app now. {what} Tell them to call 112 if it is serious."}
     return await propose(ctx, "alarm", {"text": what_happened}, f"Tell the whole family now: {what_happened}")
 
 
@@ -449,6 +549,11 @@ async def do_share(ctx: Context, payload: dict) -> dict:
     return {}
 
 
+async def do_story(ctx: Context, payload: dict) -> dict:
+    db.run("UPDATE clips SET viewers='[\"*\"]' WHERE id=? AND person_id=?", payload["id"], ctx.person["id"])
+    return {"note": "Everyone in the family can hear it now."}
+
+
 async def do_phone_call(ctx: Context, payload: dict) -> dict:
     from .brain import ring  # brain imports this module
 
@@ -470,7 +575,7 @@ async def do_zepto(ctx: Context, payload: dict) -> dict:
     return {"result": await outside.use(ctx.person, t, payload["details"])}
 
 
-ACTIONS = {"zepto": do_zepto, "share": do_share, "phone_call": do_phone_call, "alarm": do_alarm}
+ACTIONS = {"zepto": do_zepto, "share": do_share, "story": do_story, "phone_call": do_phone_call, "alarm": do_alarm}
 
 
 def clean_time(value: str) -> str:

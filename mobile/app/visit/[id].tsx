@@ -48,6 +48,8 @@ export default function Visit() {
           <Problem text={question === null ? problem : null} />
           {theirs && e.questions.length > 0 && (told ? <Done title={`Pal will read them to ${theirs}`} detail="The next time they talk." /> : <Button title={`Read ${theirs} the questions`} busy={busy === 'read'} onPress={read} />)}
           {theirs && new Date(e.starts_at) < new Date() && <Button look="line" title={`Ask ${theirs} how it went`} onPress={() => router.push({ pathname: '/calling/[id]', params: { id: who!.id } })} />}
+          {new Date(e.starts_at) < new Date() && <Button title={e.outcome ? 'What the doctor said' : 'Write down what the doctor said'} onPress={() => router.push({ pathname: '/visit/said/[id]', params: { id } })} />}
+          {who && <Button look="line" title="Book another visit" onPress={() => router.push({ pathname: '/visit/book', params: { person: who.id, about: e.title } })} />}
           <OrSay>{`Or say “Pal, remind ${theirs ?? 'me'} to take the old reports.”`}</OrSay>
         </>
       )}

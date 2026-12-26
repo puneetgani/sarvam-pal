@@ -3,10 +3,11 @@ import type { Href } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, setToken, whenSignedOut } from '@/lib/api';
+import { forgetCards } from '@/lib/card';
 import { forgetWaiting } from '@/lib/later';
-import type { Person } from '@/lib/types';
+import type { Mine } from '@/lib/types';
 
-type Me = Person & { phone: string };
+type Me = Mine;
 type Auth = { ready: boolean; signedIn: boolean; me: Me | null; signIn: (token: string, next?: Href) => Promise<void>; takeNext: () => Href | null; signOut: () => void; refresh: () => Promise<void> };
 
 const Context = createContext<Auth | null>(null);
@@ -29,6 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMe(null);
     setSignedIn(false);
     SecureStore.deleteItemAsync(KEY);
+    forgetCards().catch(() => {});
     forgetWaiting(); // the next person on this phone must not send them
   }, []);
   const next = useRef<Href | null>(null); // the page to open once Home is up

@@ -3,11 +3,11 @@ import React from 'react';
 import { Switch, View } from 'react-native';
 
 import { Face } from '@/components/Picture';
-import { Button, Card, Item, OrSay, Problem, Rows, s, Screen } from '@/components/ui';
+import { Button, Card, Holder, Item, Problem, Rows, s, Screen } from '@/components/ui';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { languageName } from '@/lib/languages';
-import { color } from '@/lib/theme';
+import { color, tint } from '@/lib/theme';
 import type { Settings } from '@/lib/types';
 
 export default function ChatPeople() {
@@ -32,8 +32,11 @@ export default function ChatPeople() {
         {row('pal_helps', 'Let Pal help', 'It joins in when it can do something', true)}
       </Card>
       <Problem text={problem} />
-      <Button icon="plus" title="Add someone" onPress={() => router.push('/family/invite')} />
-      <OrSay>These two are for the whole family.</OrSay>
+      <Rows items={[
+        { key: 'find', title: 'Find a message', detail: 'Ask in your own words', left: <Holder icon="chat" fill={tint.blue} />, onPress: () => router.push('/chat-search') },
+        { key: 'photos', title: 'Family photos', detail: 'Everything sent in the chat', left: <Holder icon="camera" fill={tint.pink} />, onPress: () => router.push('/album') },
+      ]} />
+      <Button icon="phone" title="Call everyone" onPress={() => router.push('/family-call')} />
     </Screen>
   );
 }

@@ -3,13 +3,13 @@ import React from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
 import { Picture } from '@/components/Picture';
-import { Button, Card, Heading, Holder, Item, Note, OrSay, Problem, RoundButton, Rows, s, Screen, T, Tick } from '@/components/ui';
+import { Button, Card, Heading, Holder, Item, Note, OrSay, Problem, RoundButton, Rows, s, Screen, T, Tick, Toggles } from '@/components/ui';
 import { Week } from '@/components/Week';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { dosesOf, foodWords, isPast } from '@/lib/health';
 import { color, tint } from '@/lib/theme';
-import type { Health, Medicine, MedicineDay, Need } from '@/lib/types';
+import type { Health, Medicine, MedicineDay, Need, PersonDetail } from '@/lib/types';
 import { daysAway, shortDay } from '@/lib/when';
 import { capital, days } from '@/lib/words';
 
@@ -22,6 +22,7 @@ export default function Medicines() {
   const health = useData<Health>(`/health/${id}`);
   const week = useData<MedicineDay[]>(`/health/${id}/week`);
   const needs = useData<Need[]>('/needs');
+  const person = useData<PersonDetail>(`/family/${id}`);
   const { find } = useFamily();
   const { busy, problem, run } = useAction();
   const who = find(id);
@@ -62,7 +63,8 @@ export default function Medicines() {
             return (
               <Card key={m.id} tint="yellow">
                 <Item onTint left={<Holder art="pills" />} title={left < 0 ? `${m.name} should have run out` : left === 0 ? `${m.name} runs out today` : `${m.name}: ${days(left)} left`} detail={listed(m) ? 'On the Shop list' : 'Not on the family list yet'} />
-                {listed(m) ? <Button small title="See the list" onPress={() => router.push('/needs')} style={{ alignSelf: 'flex-start' }} /> : <Button small title="Add it to Shop" busy={busy === `n${m.id}`} onPress={() => put(m)} style={{ alignSelf: 'flex-start' }} />}
+                <Button small title="Order more" onPress={() => router.push({ pathname: '/health/order', params: { person: id } })} style={{ alignSelf: 'flex-start' }} />
+                {!listed(m) && <Button small look="white" title="Add it to Shop" busy={busy === `n${m.id}`} onPress={() => put(m)} style={{ alignSelf: 'flex-start' }} />}
               </Card>
             );
           })}
@@ -79,6 +81,8 @@ export default function Medicines() {
               <Rows items={h.later.map((m) => ({ key: m.id, title: m.name, detail: `${told(m)}. From ${shortDay(m.starts)}`, left: <Holder art="pills" fill={tint.lavender} size={44} />, right: <Button small look="line" tone={color.coralDeep} title="Remove" label={`Remove ${m.name} from ${shortDay(m.starts)}`} busy={busy === m.id} onPress={() => remove(m)} /> }))} />
             </>
           )}
+          {h.medicines.length > 0 && !low.length && <Button look="line" title="Order more" onPress={() => router.push({ pathname: '/health/order', params: { person: id } })} />}
+          {!!person.data?.can_manage && !person.data.joined && person.data.has_phone && <Toggles items={[{ key: 'ring', title: 'Ring when a medicine is due', detail: 'Pal calls and asks. Each is a paid call.', on: person.data.med_rings, disabled: busy === 'ring', onChange: (med_rings) => run('ring', async () => { await api.patch(`/family/${id}`, { med_rings }); await person.load(); }) }]} />}
           {!h.medicines.length && <Button icon="plus" title="Add a medicine" onPress={add} />}
           <OrSay>{who?.me ? 'Or say “Pal, I took my medicine.”' : `Or say “Pal, has ${who?.name} had the tablet?”`}</OrSay>
         </>

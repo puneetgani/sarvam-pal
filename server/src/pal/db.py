@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import threading
@@ -73,13 +74,57 @@ CREATE TABLE IF NOT EXISTS zepto(person_id TEXT PRIMARY KEY, client_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS paper_chat(
   id TEXT PRIMARY KEY, document_id TEXT NOT NULL, person_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
   quotes TEXT NOT NULL DEFAULT '[]', warning TEXT NOT NULL DEFAULT '', language TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS held_shares(owner_id TEXT, topic TEXT, viewer_id TEXT, PRIMARY KEY(owner_id, topic, viewer_id));
+CREATE TABLE IF NOT EXISTS bills(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, paid_by TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'groceries',
+  amount INTEGER NOT NULL, day TEXT NOT NULL, order_id TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS splits(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', bill_id TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS repeats(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, by_id TEXT NOT NULL, for_id TEXT NOT NULL, items TEXT NOT NULL, day TEXT NOT NULL,
+  asked_on TEXT NOT NULL DEFAULT '', answered_on TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS addresses(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, label TEXT NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', person_id TEXT,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS problems(
+  id TEXT PRIMARY KEY, order_id TEXT NOT NULL, need_ids TEXT NOT NULL, what TEXT NOT NULL, want TEXT NOT NULL, by_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'told', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS readings(
+  id TEXT PRIMARY KEY, person_id TEXT NOT NULL, upper INTEGER NOT NULL, lower INTEGER NOT NULL, at TEXT NOT NULL, by_id TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS health_cards(
+  person_id TEXT PRIMARY KEY, blood TEXT NOT NULL DEFAULT '', born TEXT NOT NULL DEFAULT '', allergies TEXT NOT NULL DEFAULT '',
+  conditions TEXT NOT NULL DEFAULT '', doctor TEXT NOT NULL DEFAULT '', doctor_phone TEXT NOT NULL DEFAULT '', first TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS big_days(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, title TEXT NOT NULL, month INTEGER NOT NULL, day INTEGER NOT NULL, year INTEGER, person_id TEXT,
+  created_by TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trips(
+  id TEXT PRIMARY KEY, person_id TEXT NOT NULL, place TEXT NOT NULL, goes TEXT NOT NULL, comes TEXT NOT NULL, take TEXT NOT NULL DEFAULT '[]',
+  told INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clips(
+  id TEXT PRIMARY KEY, person_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, english TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL, file TEXT NOT NULL DEFAULT '', seconds INTEGER NOT NULL DEFAULT 0, viewers TEXT NOT NULL DEFAULT '[]', call_id TEXT,
+  created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS relations(
+  viewer_id TEXT, person_id TEXT, relation TEXT NOT NULL DEFAULT '', nickname TEXT NOT NULL DEFAULT '', PRIMARY KEY(viewer_id, person_id));
+CREATE TABLE IF NOT EXISTS trust(person_id TEXT PRIMARY KEY, people TEXT NOT NULL DEFAULT '[]', wait INTEGER NOT NULL DEFAULT 60, ring INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS alarm_rings(alarm_id TEXT, person_id TEXT, at TEXT NOT NULL, PRIMARY KEY(alarm_id, person_id));
+CREATE TABLE IF NOT EXISTS recaps(person_id TEXT, week TEXT, facts TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(person_id, week));
+CREATE TABLE IF NOT EXISTS family_calls(
+  id TEXT PRIMARY KEY, family_id TEXT NOT NULL, by_id TEXT NOT NULL, inside TEXT NOT NULL DEFAULT '{}', ended_at TEXT, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_family ON messages(family_id, created_at);
 CREATE INDEX IF NOT EXISTS memories_owner ON memories(owner_id);
 """
 
 # Added after the first version. `init` puts them into a database that was made before them.
 ADDED = {
-    "families": {"quiet_nights": "INTEGER NOT NULL DEFAULT 1", "pal_helps": "INTEGER NOT NULL DEFAULT 1", "call_limit": "INTEGER NOT NULL DEFAULT 0"},
+    "families": {
+        "quiet_nights": "INTEGER NOT NULL DEFAULT 1",
+        "pal_helps": "INTEGER NOT NULL DEFAULT 1",
+        "call_limit": "INTEGER NOT NULL DEFAULT 0",
+        "spend_limit": "INTEGER NOT NULL DEFAULT 0",
+    },
     "people": {
         "role": "TEXT NOT NULL DEFAULT ''",
         "picture": "TEXT NOT NULL DEFAULT ''",
@@ -87,14 +132,44 @@ ADDED = {
         "ask_about": """TEXT NOT NULL DEFAULT '["medicines", "goals", "needs"]'""",
         "keep_days": "INTEGER NOT NULL DEFAULT -1",  # how long the words of their calls are kept. -1 is until they delete them
         "news": "TEXT NOT NULL DEFAULT 'all'",
+        "tell": "TEXT NOT NULL DEFAULT ''",  # what to be told about, as JSON. Empty follows `news`
+        "quiet": "TEXT NOT NULL DEFAULT ''",  # hours with no notices, as 22:00-07:00
+        "at_work": "TEXT NOT NULL DEFAULT ''",  # the same, on weekdays only
+        "voice": "TEXT NOT NULL DEFAULT ''",
+        "pace": "TEXT NOT NULL DEFAULT ''",
+        "captions": "INTEGER NOT NULL DEFAULT 1",
+        "pal_calls": "TEXT NOT NULL DEFAULT ''",  # what Pal calls them, if not their name
+        "phone2": "TEXT NOT NULL DEFAULT ''",
+        "speaks": "TEXT NOT NULL DEFAULT ''",  # how Pal should talk to them: '', 'slower' or 'louder'
+        "upi": "TEXT NOT NULL DEFAULT ''",
+        "leaving": "TEXT NOT NULL DEFAULT ''",  # they left, and everything about them is deleted on this day
+        "break_until": "TEXT NOT NULL DEFAULT ''",
+        "med_rings": "INTEGER NOT NULL DEFAULT 0",
+        "said_yes": "TEXT NOT NULL DEFAULT ''",  # their words when they agreed to calls
     },
-    "goals": {"often": "TEXT NOT NULL DEFAULT 'daily'", "note": "TEXT NOT NULL DEFAULT ''"},
+    "memories": {"about_id": "TEXT", "only_for": "TEXT NOT NULL DEFAULT ''"},  # only_for: who may know, whatever else is shared. '*' is the whole family
+    "needs": {"price": "INTEGER"},
+    "goals": {
+        "often": "TEXT NOT NULL DEFAULT 'daily'",
+        "note": "TEXT NOT NULL DEFAULT ''",
+        "paused_until": "TEXT NOT NULL DEFAULT ''",
+        "group_id": "TEXT",  # the same goal, done together
+        "nudge": "TEXT NOT NULL DEFAULT ''",
+        "tell": "INTEGER NOT NULL DEFAULT 0",  # whoever set it may see how it goes
+    },
+    "orders": {
+        "address_id": "TEXT",
+        "slot_day": "TEXT NOT NULL DEFAULT ''",
+        "slot_time": "TEXT NOT NULL DEFAULT ''",
+        "door_note": "TEXT NOT NULL DEFAULT ''",
+    },
     "events": {
         "remind": "TEXT NOT NULL DEFAULT ''",
         "take": "TEXT NOT NULL DEFAULT '[]'",
         "questions": "TEXT NOT NULL DEFAULT '[]'",
         "ride_by": "TEXT",
         "with_id": "TEXT",
+        "outcome": "TEXT NOT NULL DEFAULT ''",  # what the doctor said
     },
     "medicines": {
         "food": "TEXT NOT NULL DEFAULT ''",
@@ -110,9 +185,15 @@ ADDED = {
         "pages": "INTEGER NOT NULL DEFAULT 1",
         "planned": "TEXT NOT NULL DEFAULT ''",  # the day its medicines, visits and care were put in place
     },
-    "messages": {"photo": "TEXT NOT NULL DEFAULT ''"},
+    "messages": {"photo": "TEXT NOT NULL DEFAULT ''", "embedding": "TEXT"},
     "relays": {"kind": "TEXT NOT NULL DEFAULT 'message'", "goal_id": "TEXT"},
-    "calls": {"asked_by": "TEXT"},
+    "alarms": {"coming": "TEXT NOT NULL DEFAULT '{}'", "handled_at": "TEXT", "ok_at": "TEXT"},
+    "calls": {
+        "asked_by": "TEXT",
+        "purpose": "TEXT NOT NULL DEFAULT ''",  # 'med:night' or 'alarm:<id>' when Pal rings for one thing
+        "reason": "TEXT NOT NULL DEFAULT ''",
+        "second": "INTEGER NOT NULL DEFAULT 0",  # rang their other number
+    },
 }
 
 # "urgent" is who hears at once if someone says they are hurt. "number" is who may see their phone number.
@@ -149,11 +230,16 @@ def init() -> None:
                 except sqlite3.OperationalError as e:  # the API and the voice agent can start together
                     if "duplicate column" not in str(e):
                         raise
+    run(
+        """INSERT INTO bills(id, family_id, paid_by, title, amount, day, order_id, created_at)
+           SELECT 'order-' || id, family_id, placed_by, 'From the shop', bill, substr(COALESCE(arrived_at, created_at), 1, 10), id, created_at
+           FROM orders o WHERE bill>0 AND status!='cancelled' AND NOT EXISTS(SELECT 1 FROM bills b WHERE b.order_id=o.id)"""
+    )
 
 
 def clear() -> None:
     """Empty every table and delete the scans. The database file stays, because a running server has it open."""
-    for folder in ("documents", "photos"):
+    for folder in ("documents", "photos", "clips"):
         for file in (config.DATA / folder).glob("*"):
             file.unlink()
     for t in rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
@@ -213,7 +299,7 @@ def person(person_id: str) -> dict | None:
 
 
 def family(family_id: str) -> list[dict]:
-    return rows("SELECT * FROM people WHERE family_id=? ORDER BY rowid", family_id)
+    return rows("SELECT * FROM people WHERE family_id=? AND leaving='' ORDER BY rowid", family_id)
 
 
 def family_row(family_id: str) -> dict:
@@ -224,7 +310,21 @@ def remove_person(person_id: str) -> None:
     """Take someone out, with everything Pal holds about them. What the family needs or plans stays."""
     for sql in (
         "DELETE FROM shares WHERE owner_id=?1 OR viewer_id=?1",
+        "DELETE FROM held_shares WHERE owner_id=?1 OR viewer_id=?1",
         "DELETE FROM memories WHERE owner_id=?1",
+        "UPDATE memories SET about_id=NULL WHERE about_id=?1",
+        "DELETE FROM splits WHERE from_id=?1 OR to_id=?1",
+        "DELETE FROM repeats WHERE by_id=?1 OR for_id=?1",
+        "DELETE FROM addresses WHERE person_id=?1",
+        "DELETE FROM readings WHERE person_id=?1",
+        "DELETE FROM health_cards WHERE person_id=?1",
+        "DELETE FROM big_days WHERE person_id=?1",
+        "DELETE FROM trips WHERE person_id=?1",
+        "DELETE FROM clips WHERE person_id=?1",
+        "DELETE FROM relations WHERE viewer_id=?1 OR person_id=?1",
+        "DELETE FROM trust WHERE person_id=?1",
+        "DELETE FROM alarm_rings WHERE person_id=?1 OR alarm_id IN (SELECT id FROM alarms WHERE person_id=?1)",
+        "DELETE FROM recaps WHERE ?1!=''",
         "DELETE FROM relays WHERE from_id=?1 OR to_id=?1",
         "DELETE FROM requests WHERE owner_id=?1 OR asker_id=?1",
         "DELETE FROM checkins WHERE goal_id IN (SELECT id FROM goals WHERE person_id=?1)",
@@ -251,6 +351,48 @@ def remove_person(person_id: str) -> None:
         run(sql, person_id)
 
 
+def leave_family(person_id: str) -> str:
+    """They stop being part of the family now. What Pal holds about them goes a month later. Returns that day."""
+    p, until = person(person_id), (now() + timedelta(days=30)).date().isoformat()
+    run("DELETE FROM shares WHERE owner_id=?1 OR viewer_id=?1", person_id)
+    run("DELETE FROM held_shares WHERE owner_id=?1 OR viewer_id=?1", person_id)
+    run("UPDATE planned_calls SET status='dropped' WHERE status='waiting' AND (person_id=?1 OR asked_by=?1)", person_id)
+    run("UPDATE requests SET status='kept' WHERE status='waiting' AND (owner_id=?1 OR asker_id=?1)", person_id)
+    run("UPDATE needs SET status='open', claimed_by=NULL WHERE claimed_by=? AND status='claimed'", person_id)
+    run("UPDATE people SET leaving=?, token_hash=NULL, code=? WHERE id=?", until, new_code(), person_id)
+    # Someone else looks after the people they invited. If nobody is left to, Pal stops ringing them.
+    heir = next((x for x in family(p["family_id"]) if x["joined_at"]), None)
+    if heir:
+        run("UPDATE people SET invited_by=? WHERE invited_by=? AND joined_at IS NULL", heir["id"], person_id)
+    else:
+        run("UPDATE people SET call_time='', med_rings=0 WHERE family_id=?", p["family_id"])
+    return until
+
+
+SECRET = r"\b(pins?|otps?|cvv|passwords?|passcodes?|m-?pin|upi pin)\b"
+
+
+def looks_secret(text: str) -> bool:
+    """A PIN, password or code. Pal never keeps these, even if asked to."""
+    said = text.lower()
+    return bool(re.search(SECRET + r"\W+(is|are|was|:|=|to)?\W*\S*\d", said) or re.search(r"\bpass(word|code)\b\W+(is|:|=)\W*\S", said))
+
+
+# A week away. What they share is held back, and comes back by itself.
+
+
+def start_break(person_id: str, until: str) -> None:
+    run("INSERT OR IGNORE INTO held_shares SELECT * FROM shares WHERE owner_id=? AND topic NOT IN ('urgent', 'number')", person_id)
+    run("DELETE FROM shares WHERE owner_id=? AND topic NOT IN ('urgent', 'number')", person_id)
+    run("UPDATE people SET break_until=? WHERE id=?", until, person_id)
+
+
+def end_break(person_id: str) -> None:
+    run("INSERT OR IGNORE INTO shares SELECT * FROM held_shares WHERE owner_id=?", person_id)
+    run("DELETE FROM held_shares WHERE owner_id=?", person_id)
+    run("UPDATE people SET break_until='' WHERE id=?", person_id)
+
+
 def forget_old_words() -> None:
     """Delete the words of calls once their owner's time for keeping them is up. The short notes stay."""
     for p in rows("SELECT id, keep_days FROM people WHERE keep_days>=0"):
@@ -260,19 +402,24 @@ def forget_old_words() -> None:
 
 def find_person(family_id: str, name: str | None, speaker: dict) -> dict | None:
     """Match a spoken name. 'me' and the speaker's own name both mean the speaker."""
-    said = (name or "").strip().lower()
+    said = re.sub(r"^my ", "", (name or "").strip().lower())
     if said in ("", "me", "myself", "self", "i", speaker["name"].lower()):
         return speaker
     members = family(family_id)
     exact = [p for p in members if p["name"].lower() == said]
     close = [p for p in members if said.startswith(p["name"].lower()) or p["name"].lower().startswith(said)]
-    match = exact or close
+    known = {
+        r["person_id"]
+        for r in rows("SELECT * FROM relations WHERE viewer_id=?", speaker["id"])
+        if said in (r["relation"].lower().removeprefix("your "), r["nickname"].lower())
+    }
+    match = exact or [p for p in members if p["id"] in known] or close
     return match[0] if len(match) == 1 else None
 
 
 def issue_token(person_id: str) -> str:
     token = secrets.token_urlsafe(32)
-    run("UPDATE people SET token_hash=?, joined_at=COALESCE(joined_at, ?) WHERE id=?", hash_token(token), now_iso(), person_id)
+    run("UPDATE people SET token_hash=?, joined_at=COALESCE(joined_at, ?), leaving='' WHERE id=?", hash_token(token), now_iso(), person_id)
     return token
 
 
@@ -290,14 +437,15 @@ def set_share(owner_id: str, topic: str, viewer_id: str, on: bool) -> None:
         run("INSERT OR IGNORE INTO shares VALUES(?,?,?)", owner_id, topic, viewer_id)
     else:
         run("DELETE FROM shares WHERE owner_id=? AND topic=? AND viewer_id=?", owner_id, topic, viewer_id)
+        run("DELETE FROM held_shares WHERE owner_id=? AND topic=? AND viewer_id=?", owner_id, topic, viewer_id)
 
 
 def visible_memories(viewer: dict) -> list[dict]:
     """The viewer's own memories, plus what others chose to share. Private ones never leave their owner."""
     return rows(
         """SELECT m.*, p.name AS owner_name FROM memories m JOIN people p ON p.id=m.owner_id
-           WHERE m.owner_id=?1 OR (p.family_id=?2 AND m.private=0
-             AND EXISTS(SELECT 1 FROM shares s WHERE s.owner_id=m.owner_id AND s.viewer_id=?1 AND s.topic='memories')
+           WHERE m.owner_id=?1 OR (p.family_id=?2 AND p.leaving='' AND m.private=0 AND (instr(m.only_for, ?1)>0 OR instr(m.only_for, '*')>0))
+             OR (p.family_id=?2 AND p.leaving='' AND m.private=0 AND m.only_for='' AND EXISTS(SELECT 1 FROM shares s WHERE s.owner_id=m.owner_id AND s.viewer_id=?1 AND s.topic='memories')
              AND (m.category!='health' OR EXISTS(
                SELECT 1 FROM shares s WHERE s.owner_id=m.owner_id AND s.viewer_id=?1 AND s.topic='health')))
            ORDER BY m.created_at DESC""",
@@ -340,12 +488,17 @@ def goal_history(goal: dict) -> dict:
 
 def visible_goals(viewer: dict) -> list[dict]:
     found = rows(
-        "SELECT g.* FROM goals g JOIN people p ON p.id=g.person_id WHERE p.family_id=? AND g.status!='declined' ORDER BY g.created_at", viewer["family_id"]
+        "SELECT g.* FROM goals g JOIN people p ON p.id=g.person_id WHERE p.family_id=? AND p.leaving='' AND g.status!='declined' ORDER BY g.created_at",
+        viewer["family_id"],
     )
     # Whoever set a goal knows it exists, but only sees progress if it was shared.
+    # Doing one together, or saying "tell them how I'm doing", shares that goal only.
+    together = {g["group_id"] for g in found if g["group_id"] and g["person_id"] == viewer["id"] and g["status"] == "active"}
     out = []
     for g in found:
-        if can_see(viewer["id"], g["person_id"], "goals"):
+        told = g["tell"] and g["from_id"] == viewer["id"]
+        joined = g["group_id"] in together and g["status"] == "active"
+        if can_see(viewer["id"], g["person_id"], "goals") or told or joined:
             out.append({**goal_view(g), "progress_shared": True})
         elif g["from_id"] == viewer["id"]:
             out.append({**g, "week": [None] * 7, "streak": 0, "total": 0, "progress_shared": False})

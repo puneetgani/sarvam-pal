@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Face } from '@/components/Picture';
-import { Button, Card, Holder, Item, OrSay, Rows, s, Screen } from '@/components/ui';
+import { Button, Card, Holder, Item, OrSay, RoundButton, Rows, s, Screen } from '@/components/ui';
 import { useFamily } from '@/hooks/useData';
 import { languageName } from '@/lib/languages';
 import { color, tint } from '@/lib/theme';
@@ -23,7 +23,7 @@ export default function FamilyScreen() {
   const family = useFamily();
   const places = [...new Set(family.people.map((p) => p.place).filter(Boolean))];
   return (
-    <Screen title={family.data?.name ?? 'Our family'} detail={both(places)} {...family} onRefresh={family.refresh}>
+    <Screen title={family.data?.name ?? 'Our family'} detail={both(places)} right={<RoundButton icon="family" label="Who’s who" onPress={() => router.push('/who')} />} {...family} onRefresh={family.refresh}>
       <Card style={{ paddingVertical: 6, gap: 0 }}>
         {family.people.map((p, i) => {
           const name = [p.me ? 'You' : p.name, p.place].filter(Boolean).join(', ');

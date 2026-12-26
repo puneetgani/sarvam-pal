@@ -2,12 +2,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 
 import { Badge, Face, pictureFor } from '@/components/Picture';
-import { Button, Card, Empty, Item, Pair, Problem, Screen, T } from '@/components/ui';
+import { Button, Card, Empty, Holder, Item, Pair, Problem, Screen, T } from '@/components/ui';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { useSpeech } from '@/hooks/useSpeech';
 import { api } from '@/lib/api';
 import { color } from '@/lib/theme';
-import type { Goal, Need, Note, Update } from '@/lib/types';
+import type { Clip, Goal, Need, Note, Update } from '@/lib/types';
 import { ago, daysAway } from '@/lib/when';
 import { capital } from '@/lib/words';
 
@@ -23,6 +23,8 @@ export default function CallScreen() {
   const { busy, problem, run } = useAction();
   const speech = useSpeech();
   const note = notes.data?.find((n) => n.id === id);
+  const clips = useData<Clip[]>(note ? `/clips?kind=voice&person_id=${note.person_id}` : null);
+  const voice = clips.data?.find((c) => daysAway(c.created_at) >= -7);
   const who = find(note?.person_id);
   const name = who?.name ?? '';
   const latest = notes.data?.find((n) => n.person_id === note?.person_id)?.id === id;
@@ -61,6 +63,7 @@ export default function CallScreen() {
           </Pair>
         </Card>
       )}
+      {voice && <Card tint={who?.color} label={`Hear ${name}’s own voice`} onPress={() => router.push({ pathname: '/voice/[id]', params: { id: voice.id } })}><Item onTint left={<Holder icon="play" />} title={`Hear ${name}’s own voice`} detail={voice.title} /></Card>}
       {note && (
         <Card>
           <T v="label" soft>What Pal noted</T>

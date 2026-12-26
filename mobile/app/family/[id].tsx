@@ -8,7 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { languageName } from '@/lib/languages';
 import { color, tint } from '@/lib/theme';
-import type { CalendarEvent, Goal, HealthOverview, Memory, Need, PersonDetail, Topic } from '@/lib/types';
+import type { CalendarEvent, Clip, Goal, HealthOverview, Memory, Need, PersonDetail, Topic } from '@/lib/types';
 import { ago, clock, clockOf, dayName, isoDay } from '@/lib/when';
 import { both, capital, days } from '@/lib/words';
 
@@ -27,6 +27,7 @@ export default function PersonScreen() {
   const needs = useData<Need[]>('/needs');
   const memories = useData<Memory[]>('/memories');
   const health = useData<HealthOverview>('/health');
+  const clips = useData<Clip[]>(`/clips?kind=voice&person_id=${id}`);
   const { problem, run } = useAction();
   const p = person.data;
   const face = find(id);
@@ -44,12 +45,14 @@ export default function PersonScreen() {
     const known = (memories.data ?? []).filter((x) => x.owner_id === id);
     if (known.length) rows.push({ key: 'memory', title: 'What Pal remembers', detail: known[0].text, left: <Holder icon="book" fill={tint.yellow} />, onPress: () => router.push('/memory') });
     if (p.me) rows.push({ key: 'share', title: 'What Pal may share', detail: 'You choose who hears what', left: <Holder icon="lock" fill={tint.lavender} />, onPress: () => router.push('/sharing') });
-    else if (!phoneOnly || p.shares_with_me.length) rows.push({ key: 'share', title: `What ${p.name} shares with you`, detail: p.shares_with_me.length ? capital(both(p.shares_with_me.map((t) => topicNames[t]))) : 'Nothing yet. They choose this themselves.', left: <Holder icon="lock" fill={tint.lavender} /> });
-    if (p.can_manage && !p.joined) rows.push({ key: 'waiting', title: 'Their invitation', detail: p.consent === 'yes' ? 'They said yes to calls' : 'Not answered yet', left: <Holder icon="clock" fill={tint.blue} />, onPress: next('/family/waiting/[id]') });
+    else if (!phoneOnly || p.shares_with_me.length) rows.push({ key: 'share', title: `What ${p.name} shares with you`, detail: p.shares_with_me.length ? capital(both(p.shares_with_me.map((t) => topicNames[t]))) : 'Nothing yet. They choose this themselves.', left: <Holder icon="lock" fill={tint.lavender} />, onPress: next('/family/shares/[id]') });
+    if (clips.data?.length) rows.push({ key: 'voice', title: p.me ? 'What you recorded' : `${p.name}’s voice`, detail: clips.data[0].title, left: <Holder icon="play" fill={tint.peach} />, onPress: () => router.push({ pathname: '/voice/[id]', params: { id: clips.data![0].id } }) });
+    if (p.me || p.shares_with_me.includes('urgent') || p.can_manage) rows.push({ key: 'trust', title: p.me ? 'If you need help' : `If ${p.name} needs help`, detail: 'Who hears, and in what order', left: <Holder icon="bell" fill={color.alarm} />, onPress: next('/family/trust/[id]') });
+    if (p.can_manage && !p.joined) rows.push({ key: 'waiting', title: 'Their invitation', detail: p.consent === 'yes' ? 'They said yes to calls' : 'Not answered yet', left: <Holder icon="clock" fill={tint.blue} />, onPress: next(p.consent ? '/family/answer/[id]' : '/family/waiting/[id]') });
   }
 
   return (
-    <Screen right={p?.can_manage && <RoundButton icon="gear" label={p.me ? 'Settings' : 'Change their details'} onPress={() => (p.me ? router.push('/settings') : router.push({ pathname: '/family/calls/[id]', params: { id } }))} />} {...person} onRefresh={person.refresh}>
+    <Screen right={p?.can_manage && <RoundButton icon="gear" label={p.me ? 'Settings' : 'Change their details'} onPress={() => (p.me ? router.push('/settings') : router.push({ pathname: '/family/edit/[id]', params: { id } }))} />} {...person} onRefresh={person.refresh}>
       {p && (
         <>
           <Card tint={p.color} style={{ alignItems: 'center', paddingVertical: 20, gap: 6 }}>

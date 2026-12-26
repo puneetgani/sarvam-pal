@@ -22,10 +22,20 @@ export function pageFor(n: NewsItem): Href {
     case 'call': return { pathname: '/call/[id]', params: { id: n.ref } };
     case 'photo': return { pathname: '/message/[id]', params: { id: n.ref } };
     case 'event': return { pathname: '/event/[id]', params: { id: n.ref } };
+    case 'split': return { pathname: '/split/[id]', params: { id: n.ref } };
+    case 'repeat': return { pathname: '/shop/monthly', params: { person: n.ref } };
+    case 'problem': return { pathname: '/order/wrong/[id]', params: { id: n.ref } };
+    case 'limit': return '/shop/spending';
+    case 'nudge': return { pathname: '/goal/[id]', params: { id: n.ref } };
+    case 'medicine': return { pathname: '/health/medicines', params: { person: n.ref } };
+    case 'day': return '/days';
+    case 'week': return '/week';
+    case 'chat': return '/chat';
+    case 'familycall': return '/family-call';
     case 'planned': return { pathname: '/calling/[id]', params: { id: n.ref } };
   }
 }
-const pictures: Partial<Record<NewsItem['kind'], Art>> = { ride: 'car', clash: 'calendar', event: 'calendar', photo: 'rangoli' };
+const pictures: Partial<Record<NewsItem['kind'], Art>> = { ride: 'car', clash: 'calendar', event: 'calendar', photo: 'rangoli', split: 'wallet', limit: 'wallet', repeat: 'groceries', problem: 'groceries', nudge: 'goals', day: 'cake' };
 
 export default function NewsScreen() {
   const router = useRouter();
@@ -43,7 +53,7 @@ export default function NewsScreen() {
   };
   const { asks = [], know = [] } = news.data ?? {};
   return (
-    <Screen title="What’s new" detail="Only what needs you comes first" right={<RoundButton icon="gear" label="Settings" onPress={() => router.push('/settings')} />} {...news} onRefresh={news.refresh}>
+    <Screen title="What’s new" detail="Only what needs you comes first" right={<RoundButton icon="gear" label="What Pal tells you" onPress={() => router.push('/notify')} />} {...news} onRefresh={news.refresh}>
       {!asks.length && !know.length && <Empty title="Nothing new" detail="When someone needs a yes from you, or sends you something, it shows here." />}
       {asks.length > 0 && <><Heading>Needs a yes or no</Heading><Rows items={asks.map(row)} /></>}
       {know.length > 0 && <><Heading>Good to know</Heading><Rows items={know.map(row)} /></>}

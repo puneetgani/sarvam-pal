@@ -34,6 +34,11 @@ export function weekOf(day: Date) {
 }
 
 export const monthName = (d: Date) => d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+/** The name of a delivery time, as the server keeps it. */
+export const deliveryTimes = [['09-11', '9 to 11 am'], ['12-14', '12 to 2 pm'], ['17-18', '5 to 6 pm'], ['19-20', '7 to 8 pm']] as const;
+/** "Tomorrow, 5 to 6 pm", or nothing if no day was picked. */
+export const slotWords = (day: string, time: string) => (day ? [dayName(`${day}T12:00:00`, true), deliveryTimes.find(([k]) => k === time)?.[1]].filter(Boolean).join(', ') : '');
+export const lengthOf = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 export const longDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export function greeting() {

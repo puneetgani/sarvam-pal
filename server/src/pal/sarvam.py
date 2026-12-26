@@ -68,12 +68,12 @@ async def transcribe(audio: bytes, filename: str, mime: str) -> tuple[str, str]:
     return r["transcript"].strip(), known_language(r.get("language_code"))
 
 
-async def speak(text: str, language: str) -> bytes:
+async def speak(text: str, language: str, listener: dict | None = None) -> bytes:
     """Text to speech with Bulbul. Returns one WAV, however long the text."""
-    model, speaker = config.VOICES[language]
+    model, speaker, pace = config.voice(language, listener)
     parts = await asyncio.gather(
         *[
-            call("POST", "/text-to-speech", json={"text": p, "language_code": language, "model": model, "speaker": speaker, "pace": config.VOICE_PACE})
+            call("POST", "/text-to-speech", json={"text": p, "language_code": language, "model": model, "speaker": speaker, "pace": pace})
             for p in split_text(text, 1200)
         ]
     )

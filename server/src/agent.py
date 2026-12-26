@@ -47,20 +47,33 @@ def script_language(text: str, usual: str) -> str | None:
     return "mr-IN" if lang == "hi-IN" and usual == "mr-IN" else lang
 
 
-def voice_for(language: str) -> dict:
-    model, speaker = config.VOICES[language]
-    return {"model": model, "speaker": speaker, "target_language_code": language}
+def voice_for(language: str, person: dict) -> dict:
+    model, speaker, pace = config.voice(language, person)
+    return {"model": model, "speaker": speaker, "target_language_code": language, "pace": pace}
+
+
+# What the screen shows while Pal works something out.
+DOING = {
+    "see_calendar": "What is on the family calendar", "recall": "What Pal remembers", "add_event": "The family calendar", "add_need": "The Shop list",
+    "update_need": "The Shop list", "log_medicine": "Today’s medicines", "log_goal": "Your goals", "add_goal": "Goals", "find_tool": "Where to look this up",
+    "use_tool": "The answer to that", "log_bp": "The blood pressure notes", "save_story": "Your story", "add_big_day": "Days to remember",
+    "pass_message": "Your message", "ask_someone": "Your question", "offer_to_share": "What to share", "remember": "What to remember",
+}  # fmt: skip
 
 
 class Pal(Agent):
-    def __init__(self, ctx: tools.Context, instructions: str):
+    def __init__(self, ctx: tools.Context, instructions: str, on_doing=None):
         self.ctx = ctx
+        self.on_doing = on_doing
         self.voice = ctx.person["language"]
         self.retried_turn = -1
+        self.saying = ""  # all of the latest answer, even the part not spoken yet
         super().__init__(instructions=instructions, tools=[self._live_tool(t) for t in tools.TOOLS.values()])
 
     def _live_tool(self, t: tools.Tool):
         async def handler(raw_arguments: dict[str, object]):
+            if self.on_doing and t.name in DOING:
+                await self.on_doing(DOING[t.name])
             result = await tools.execute(self.ctx, t.name, raw_arguments)
             log.info("tool %s -> %s", t.name, "error" if "error" in result else "ok")
             return json.dumps(result, ensure_ascii=False)
@@ -113,9 +126,12 @@ class Pal(Agent):
                 self.session.generate_reply(instructions="Your last tool call did not run. Call the tool properly now, then reply.")
             return
 
+        self.saying = first
+
         async def rest():
             yield first
             async for chunk in stream:
+                self.saying += chunk
                 yield chunk
 
         async for frame in Agent.default.tts_node(self, rest(), model_settings):
@@ -123,7 +139,7 @@ class Pal(Agent):
 
     def _use_voice(self, language: str) -> None:
         if language != self.voice:
-            self.session.tts.update_options(**voice_for(language))
+            self.session.tts.update_options(**voice_for(language, self.ctx.person))
             self.voice = language
 
 
@@ -143,7 +159,11 @@ async def pal_agent(job: JobContext) -> None:
         shown = {"id": action["id"], "summary": action["summary"]} if action else {}
         await job.room.local_participant.send_text(json.dumps(shown), topic="pal.action")
 
-    ctx = tools.Context(person, on_action=show_action)
+    async def show_doing(what: str) -> None:
+        """What Pal is looking at, for the page that shows it is thinking. Never what it found."""
+        await job.room.local_participant.send_text(what, topic="pal.doing")
+
+    ctx = tools.Context(person, on_action=show_action, call_id=call_id)
     session = AgentSession(
         stt=lk_sarvam.STTRealtime(
             model="saaras:v4",
@@ -156,7 +176,7 @@ async def pal_agent(job: JobContext) -> None:
             vad_sot_threshold=0.5,
         ),
         llm=lk_sarvam.LLM(model="sarvam-105b-conversations", temperature=0.3),
-        tts=lk_sarvam.TTS(**voice_for(person["language"]), output_audio_codec="linear16", speech_sample_rate=24000, min_buffer_size=30, pace=config.VOICE_PACE),
+        tts=lk_sarvam.TTS(**voice_for(person["language"], person), output_audio_codec="linear16", speech_sample_rate=24000, min_buffer_size=30),
         vad=None,  # Saaras does this on its side
         turn_handling={
             "turn_detection": "stt",
@@ -190,7 +210,8 @@ async def pal_agent(job: JobContext) -> None:
         db.run("UPDATE calls SET status='ended', touched_at=? WHERE id=? AND status='live'", db.now_iso(), call_id)
 
     job.add_shutdown_callback(end)
-    await session.start(agent=Pal(ctx, await brain.instructions(person)), room=job.room)
+    pal = Pal(ctx, await brain.instructions(person), show_doing)
+    await session.start(agent=pal, room=job.room)
     await job.connect()
 
     @job.room.local_participant.register_rpc_method("decide")
@@ -211,6 +232,21 @@ async def pal_agent(job: JobContext) -> None:
             )
         )
         return json.dumps(result)
+
+    @job.room.local_participant.register_rpc_method("stop")
+    async def on_stop(data: rtc.RpcInvocationData) -> str:
+        if data.caller_identity == person["id"]:
+            session.interrupt()
+        return "{}"
+
+    @job.room.local_participant.register_rpc_method("again")
+    async def on_again(data: rtc.RpcInvocationData) -> str:
+        """The last answer, word for word. Asking the model again could change it."""
+        if data.caller_identity == person["id"] and pal.saying:
+            text = pal.saying
+            session.interrupt()
+            session.say(text, add_to_chat_ctx=False)
+        return "{}"
 
 
 if __name__ == "__main__":

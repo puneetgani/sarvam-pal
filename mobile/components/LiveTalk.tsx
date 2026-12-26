@@ -8,11 +8,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
 import { Badge, pictureFor } from '@/components/Picture';
-import { Button, Card, Header, Item, OrSay, Problem, s, T } from '@/components/ui';
+import { Button, Card, Header, Holder, Item, OrSay, Problem, s, T } from '@/components/ui';
 import { VoiceLine } from '@/components/VoiceLine';
 import { useConnection } from '@/hooks/useConnection';
 import { useData } from '@/hooks/useData';
 import { color, tint } from '@/lib/theme';
+import type { Settings } from '@/lib/types';
 import { capital } from '@/lib/words';
 
 type Ask = { id: string; summary: string };
@@ -21,7 +22,7 @@ type Outcome = { status: string; summary: string; needed: string[] };
 export default function LiveTalk() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { connect, disconnect, callId, problem } = useConnection();
+  const { connect, disconnect, callId, problem, denied } = useConnection();
   const [ended, setEnded] = useState(false);
   const started = useRef(false);
 
@@ -35,6 +36,7 @@ export default function LiveTalk() {
   useEffect(() => { hangUp.current = disconnect; }, [disconnect]);
   useEffect(() => () => { hangUp.current(); }, []);
 
+  useEffect(() => { if (denied) router.replace('/mic-off'); }, [denied, router]);
   if (problem) {
     return (
       <View style={[t.page, { paddingTop: insets.top }]}>
@@ -56,6 +58,8 @@ function Live({ onEnd, onWrite }: { onEnd: () => void; onWrite: () => void }) {
   const { state, microphoneTrack } = useAgent();
   const { microphoneTrack: mine } = useLocalParticipant();
   const { messages } = useSessionMessages();
+  const captions = useData<Settings>('/settings').data?.captions ?? true;
+  const [doing, setDoing] = useState<string[]>([]);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,8 +77,21 @@ function Live({ onEnd, onWrite }: { onEnd: () => void; onWrite: () => void }) {
         setDeciding(false);
       } catch { /* the call ended while this was arriving */ }
     });
-    return () => room.unregisterTextStreamHandler('pal.action');
+    room.registerTextStreamHandler('pal.doing', async (reader) => {
+      try { const what = await reader.readAll(); setDoing((d) => [...d.filter((x) => x !== what), what]); } catch { /* the call ended */ }
+    });
+    return () => { room.unregisterTextStreamHandler('pal.action'); room.unregisterTextStreamHandler('pal.doing'); };
   }, [room]);
+
+  /** Ask Pal to stop talking, or to say its last answer again. */
+  const tell = useCallback(async (method: 'stop' | 'again') => {
+    const agent = [...room.remoteParticipants.values()].find((p) => p.isAgent);
+    if (!agent) return;
+    setProblem(null);
+    try { await room.localParticipant.performRpc({ destinationIdentity: agent.identity, method, payload: '', responseTimeout: 8000 }); } catch { setProblem('Pal didn’t get that. Try again, or just say it.'); }
+  }, [room]);
+  // What Pal looked up belongs to one question.
+  useEffect(() => { if (state === 'listening') setDoing([]); }, [state]);
 
   const decide = useCallback(async (yes: boolean) => {
     const agent = [...room.remoteParticipants.values()].find((p) => p.isAgent);
@@ -108,20 +125,28 @@ function Live({ onEnd, onWrite }: { onEnd: () => void; onWrite: () => void }) {
   }, [state, count]);
 
   const speaking = state === 'speaking';
-  const heading = unheard ? 'Sorry, say that again?' : speaking ? 'Pal is speaking' : state === 'thinking' ? 'Thinking…' : state === 'listening' ? 'Listening…'
+  const thinking = state === 'thinking';
+  const words = messages.map((m) => ({ id: m.id, pal: !m.from?.isLocal, text: m.message?.trim() ?? '' })).filter((m) => m.text && (captions || !m.pal));
+  const said = words.findLast((m) => !m.pal);
+  const reply = speaking && words[words.length - 1]?.pal ? words[words.length - 1] : undefined;
+  const heading = unheard ? 'Sorry, say that again?' : speaking ? 'Pal is speaking' : thinking ? 'One moment…' : state === 'listening' ? 'Listening…'
     : state === 'failed' ? 'Pal is not answering' : state === 'disconnected' ? 'The call has ended' : 'Calling Pal…';
 
   return (
     <View style={[t.page, { paddingTop: insets.top }]}>
-      <View accessibilityLiveRegion="polite"><Header title={heading} detail={unheard ? 'Pal didn’t catch it' : 'Speak in any language'} onBack={onEnd} /></View>
+      <View accessibilityLiveRegion="polite"><Header title={heading} detail={unheard ? 'Pal didn’t catch it' : speaking ? (captions ? 'Read along, or just listen' : 'Just listen') : thinking ? 'Pal is working on it' : 'Speak in any language'} onBack={onEnd} /></View>
       <ScrollView ref={log} style={{ flex: 1 }} contentContainerStyle={[s.content, { gap: 12, paddingBottom: 16 }]} onContentSizeChange={() => log.current?.scrollToEnd({ animated: true })}>
-        {messages.map((m) => {
-          const pal = !m.from?.isLocal;
-          const text = m.message?.trim();
-          return text ? (
-            <View key={m.id} style={[t.bubble, pal ? t.pal : t.mine]}><T v="said" accessibilityLabel={`${pal ? 'Pal' : 'You'}: ${text}`}>{text}</T></View>
-          ) : null;
-        })}
+        {(speaking || thinking ? words.filter((m) => m === said) : words).map((m) => (
+          <View key={m.id} style={[t.bubble, m.pal ? t.pal : t.mine]}><T v="said" accessibilityLabel={`${m.pal ? 'Pal' : 'You'}: ${m.text}`}>{m.text}</T></View>
+        ))}
+        {reply && <Card style={{ padding: 20 }}><T v="lead" style={{ fontSize: 24, lineHeight: 33 }}>{reply.text}</T></Card>}
+        {speaking && !ask && <Button small look="white" title="Say that again" style={{ alignSelf: 'flex-start' }} onPress={() => tell('again')} />}
+        {thinking && doing.length > 0 && (
+          <Card>
+            <T v="label" soft>Pal is looking at</T>
+            {doing.map((d, i) => <Item key={d} left={<Holder size={36} icon={i < doing.length - 1 ? 'check' : 'clock'} fill={i < doing.length - 1 ? tint.green : tint.yellow} />} title={d} />)}
+          </Card>
+        )}
         {ask && (
           <>
             {/* Pal says this aloud as well. Written here, a yes always answers something on the screen. */}
@@ -142,11 +167,20 @@ function Live({ onEnd, onWrite }: { onEnd: () => void; onWrite: () => void }) {
         <Problem text={problem} />
       </ScrollView>
       <View style={[t.dock, { paddingBottom: insets.bottom + 8 }]}>
-        <VoiceLine level={speaking ? palVolume : myVolume} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop talking" onPress={onEnd} style={({ pressed }) => [t.stop, pressed && { transform: [{ scale: 0.95 }] }]}>
-          <Icon name="mic" size={40} tone={color.white} />
-        </Pressable>
-        <OrSay>{ask ? 'Tap a button or just say it' : unheard ? 'It helps to move somewhere quieter' : 'Tap to end the call'}</OrSay>
+        {thinking ? (
+          <>
+            <View style={t.dots} accessible accessibilityLabel="Pal is thinking">{[0, 1, 2].map((i) => <View key={i} style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: color.coral }} />)}</View>
+            <Button small look="line" icon="stop" title="Stop" onPress={() => tell('stop')} />
+          </>
+        ) : (
+          <>
+            <VoiceLine level={speaking ? palVolume : myVolume} />
+            <Pressable accessibilityRole="button" accessibilityLabel={speaking ? 'Interrupt Pal' : 'End the call'} onPress={speaking ? () => tell('stop') : onEnd} style={({ pressed }) => [t.stop, pressed && { transform: [{ scale: 0.95 }] }]}>
+              <Icon name="mic" size={40} tone={color.white} />
+            </Pressable>
+          </>
+        )}
+        <OrSay>{speaking ? 'Tap to interrupt' : thinking ? 'Or go back to end the call' : ask ? 'Tap a button or just say it' : unheard ? 'It helps to move somewhere quieter' : 'Tap to end the call'}</OrSay>
       </View>
     </View>
   );
@@ -193,6 +227,7 @@ const t = StyleSheet.create({
   bubble: { maxWidth: '82%', paddingVertical: 12, paddingHorizontal: 16, borderRadius: 20 },
   pal: { backgroundColor: color.white, alignSelf: 'flex-start', borderBottomLeftRadius: 6 },
   mine: { backgroundColor: tint.blue, alignSelf: 'flex-end', borderBottomRightRadius: 6 },
+  dots: { width: 104, height: 104, borderRadius: 52, backgroundColor: color.halo, flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center' },
   dock: { alignItems: 'center', gap: 12, backgroundColor: color.white, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingTop: 18 },
   stop: { width: 84, height: 84, borderRadius: 42, backgroundColor: color.coral, alignItems: 'center', justifyContent: 'center' },
 });

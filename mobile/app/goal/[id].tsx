@@ -3,23 +3,26 @@ import React from 'react';
 import { Alert, View } from 'react-native';
 
 import { oftens } from '@/app/goal/new';
+import { quietDays } from '@/app/goal/quiet/[id]';
 import { Face, Picture } from '@/components/Picture';
-import { Button, Card, Facts, Pair, Problem, Screen, T } from '@/components/ui';
+import { Button, Card, Choices, Facts, Note, Pair, Problem, Screen, T, Toggles } from '@/components/ui';
 import { Week } from '@/components/Week';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { color } from '@/lib/theme';
 import type { GoalDetail } from '@/lib/types';
-import { clockOf, shortDay } from '@/lib/when';
+import { clockOf, isoDay, shortDay } from '@/lib/when';
 import { both, capital, days } from '@/lib/words';
 
+/** Half an hour before Pal asks. */
+const early = (t: string) => { const m = (Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + 1410) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 export const howOften = (o: string) => oftens.find(([k]) => k === o)?.[1] ?? 'Every day';
 
 export default function GoalScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const goal = useData<GoalDetail>(`/goals/${id}`);
-  const { find, me } = useFamily();
+  const { find, me, people } = useFamily();
   const { busy, problem, run } = useAction();
   const g = goal.data;
   const who = find(g?.person_id);
@@ -27,6 +30,8 @@ export default function GoalScreen() {
   const mine = !!g && g.person_id === me?.id;
   const name = mine ? 'You' : who?.name ?? '';
   const change = (key: string, body: object) => run(key, async () => { await api.patch(`/goals/${id}`, body); if ('accept' in body && !body.accept) router.back(); else await goal.load(); });
+  const keep = (key: string, body: object) => run(key, async () => { await api.put(`/goals/${id}`, body); await goal.load(); });
+  const resting = !!g?.paused_until && g.paused_until > isoDay(new Date());
   const stop = () => Alert.alert('Stop this goal?', 'Its days are deleted too.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Stop', style: 'destructive', onPress: () => run('stop', async () => { await api.delete(`/goals/${id}`); router.back(); }) }]);
   const fromWords = g && (g.from_id === g.person_id ? '' : from?.me ? 'from you' : `from ${from?.name ?? 'someone'}`);
 
@@ -82,6 +87,16 @@ export default function GoalScreen() {
           )}
           {g.status === 'active' && !g.progress_shared && <Card><T v="lead">{name} keeps progress private.</T><T soft>They can share it under What Pal may share.</T></Card>}
           {!!g.note && <Card><T v="label" soft>Why, from {from?.me ? 'you' : from?.name}</T><T v="lead">“{g.note}”</T></Card>}
+          {g.status === 'active' && g.progress_shared && g.total > 0 && (resting || quietDays(g.week) >= 2) && <Note tint="yellow" icon="clock" title={resting ? `Resting until ${shortDay(g.paused_until)}` : 'A few quiet days'} detail={resting ? 'Pal isn’t asking about it' : 'See what feels right'} onPress={() => router.push({ pathname: '/goal/quiet/[id]', params: { id } })} />}
+          {g.status === 'active' && mine && (
+            <>
+              <Toggles items={[
+                { key: 'nudge', title: g.nudge ? `Nudge me at ${clockOf(g.nudge)}` : 'Nudge me', detail: 'In What’s new, not a call', on: !!g.nudge, disabled: busy === 'nudge', onChange: (on) => keep('nudge', { nudge: on ? early(g.ask_time || '18:30') : '' }) },
+                ...(from && !from.me ? [{ key: 'tell', title: `Tell ${from.name} how I’m doing`, detail: 'Only this goal', on: g.tell, disabled: busy === 'tell', onChange: (tell: boolean) => keep('tell', { tell }) }] : []),
+              ]} />
+              {!!g.nudge && <Choices label="Nudge me at" options={[...new Set([g.nudge, '07:00', '12:30', '18:00', '20:00', '22:30'])].sort().map((x) => [x, clockOf(x)] as const)} value={g.nudge} onChange={(nudge) => keep('nudge', { nudge })} />}
+            </>
+          )}
           <Problem text={problem} />
           {(mine || from?.me) && (
             <Pair>
@@ -90,6 +105,7 @@ export default function GoalScreen() {
               <Button look="line" title="Change goal" onPress={() => router.push({ pathname: '/goal/new', params: { id } })} />
             </Pair>
           )}
+          {g.status === 'active' && people.length > 1 && <Button look="line" icon="family" title={g.group_id ? 'See everyone' : 'Do it together'} onPress={() => router.push({ pathname: '/goal/together/[id]', params: { id } })} />}
           {!mine && !from?.me && <Button title="Send a cheer" onPress={() => router.push({ pathname: '/goal/cheer/[id]', params: { id } })} />}
           {(mine || from?.me) && <Button look="white" style={{ backgroundColor: 'transparent' }} tone={color.coralDeep} title="Stop this goal" busy={busy === 'stop'} onPress={stop} />}
         </>

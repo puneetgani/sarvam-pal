@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Face } from '@/components/Picture';
-import { Card, Choices, Empty, Heading, Holder, RoundButton, Rows, Screen, T } from '@/components/ui';
+import { Card, Choices, Empty, Heading, Holder, Note, RoundButton, Rows, Screen, T } from '@/components/ui';
 import { useData, useFamily } from '@/hooks/useData';
 import { color, deep, tint } from '@/lib/theme';
 import type { CalendarEvent } from '@/lib/types';
@@ -52,6 +52,7 @@ export default function Month() {
         ))}
       </Card>
       <Choices options={[['', 'Everyone'], ...people.map((p) => [p.id, p.me ? 'You' : p.name] as const)]} value={who} onChange={setWho} />
+      <Note tint="lavender" art="cake" title="Days to remember" detail="Birthdays, anniversaries and festivals" onPress={() => router.push('/days')} />
       <Heading>{day ? longDay(day) : end < new Date() ? 'That month' : 'Coming up'}</Heading>
       {!list.length && <Empty title="Nothing planned" detail="Add something with the plus on the calendar." />}
       {list.length > 0 && <Rows items={list.map((e) => { const p = find(e.person_id); return { key: e.id, title: e.title, detail: detail(e), left: p ? <Face name={p.name} picture={p.picture} color={p.color} size={46} /> : <Holder art={eventArt(e.title)} fill={tint.yellow} size={46} />, onPress: () => router.push({ pathname: '/event/[id]', params: { id: e.id } }) }; })} />}

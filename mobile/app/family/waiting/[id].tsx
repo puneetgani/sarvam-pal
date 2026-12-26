@@ -61,6 +61,7 @@ export default function Waiting() {
             </Card>
           )}
           <Problem text={problem} />
+          {!!said && <Button title={said === 'yes' ? 'See what they said' : 'What you can do now'} onPress={() => router.replace({ pathname: '/family/answer/[id]', params: { id } })} />}
           {p.has_phone && said !== 'no' && !rung && !planned && !q.cannot_ring && <Button title="Ring them at 6:30 pm" busy={busy === 'plan'} onPress={evening} />}
           {p.has_phone && said !== 'no' && !q.cannot_ring && <Button look="line" icon="phone" title={planned ? 'Call them now instead' : 'Call them now'} busy={busy === 'ring'} onPress={ring} />}
           {!!q.cannot_ring && said !== 'no' && p.has_phone && <T v="small" soft center>{q.cannot_ring}</T>}

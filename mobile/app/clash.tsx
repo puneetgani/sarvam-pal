@@ -28,7 +28,7 @@ export default function ClashScreen() {
             return <Card key={e.id} tint={who?.color ?? 'yellow'} label={e.title} onPress={() => router.push({ pathname: '/event/[id]', params: { id: e.id } })}><Item big onTint left={who ? <Face name={who.name} picture={who.picture} color={who.color} /> : <Holder art={eventArt(e.title)} />} title={e.title} detail={[clock(e.starts_at), e.place].filter(Boolean).join(', ')} /></Card>;
           })}
           <Card><T v="lead">{gap ? `Only ${gap} minutes apart.` : 'They start at the same time.'} Which one should move?</T></Card>
-          {train && <Button title="Look at other trains" onPress={() => router.push({ pathname: '/trains/[id]', params: { id: train.id } })} />}
+          {train && <Button title="Look at other trains" onPress={() => router.push({ pathname: '/trains/[id]', params: { id: train.id, ...(/\bback\b/i.test(train.title) && { stay: '1' }) } })} />}
           {both.filter((e) => e !== train).map((e) => <Button key={e.id} look="line" title={`Move ${e.title}`} onPress={() => router.push({ pathname: '/event/add', params: { id: e.id } })} />)}
           <Button look="line" title="Leave it as it is" busy={busy === 'ok'} onPress={() => run('ok', async () => { await api.post('/clashes/ok', { a, b }); router.back(); })} />
           <Problem text={problem} />

@@ -31,6 +31,8 @@ def next_call(p: dict) -> str | None:
     planned = db.row("SELECT MIN(at) at FROM planned_calls WHERE person_id=? AND status='waiting'", p["id"])["at"]
     regular = None
     rung = db.row("SELECT 1 FROM calls WHERE person_id=? AND channel='phone'", p["id"])
+    if p["break_until"] > db.today():
+        return planned
     if config.AUTO_CALLS and p["phone"] and p["call_time"] and rung and not brain.needs_consent(p) and p["consent"] != "no":
         at = db.now().replace(hour=int(p["call_time"][:2]), minute=int(p["call_time"][3:]), second=0, microsecond=0)
         if at <= db.now():
@@ -169,7 +171,7 @@ async def hear_draft(me: Me, draft_id: str):
     d = drafts.get(draft_id)
     if not d or d["owner"] != me["id"]:
         raise HTTPException(404, "That's no longer there.")
-    return wav(await sarvam.speak(d["text"], d["language"]))
+    return wav(await sarvam.speak(d["text"], d["language"], me))
 
 
 class Message(BaseModel):

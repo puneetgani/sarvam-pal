@@ -49,6 +49,7 @@ export default function Goals() {
                 </View>
               </>
             )}
+            {g.status === 'active' && !!g.group_id && <Button small look="white" icon="family" title="See everyone" style={{ alignSelf: 'flex-start' }} onPress={() => router.push({ pathname: '/goal/together/[id]', params: { id: g.id } })} />}
             {g.status === 'active' && !g.progress_shared && <T v="small" tone={color.softOnTint}>{theirs} keeps progress private.</T>}
             {g.status === 'waiting' && (mine ? (
               <View style={{ flexDirection: 'row', gap: 10 }}>

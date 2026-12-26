@@ -67,3 +67,15 @@ VOICES = {
     "ml-IN": ("bulbul:v3", "priya"),
     "od-IN": ("bulbul:v3", "priya"),
 }
+
+MAN = ("bulbul:v3", "shubh")  # one voice that speaks every language
+WOMAN = {**VOICES, "pa-IN": ("bulbul:v3", "priya")}
+PACES = {"slow": 0.9, "fast": 1.45}
+
+
+def voice(language: str, person: dict | None = None) -> tuple[str, str, float]:
+    """(model, speaker, pace) the way this listener likes it."""
+    p = person or {}
+    model, speaker = {"man": MAN, "woman": WOMAN[language]}.get(p.get("voice") or "", VOICES[language])
+    pace = PACES.get(p.get("pace") or "", VOICE_PACE)
+    return model, speaker, round(pace * (0.85 if p.get("speaks") == "slower" and not p.get("pace") else 1), 2)

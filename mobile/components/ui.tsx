@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import React, { useRef } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet,
+  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Switch,
   Text, TextInput, TextInputProps, TextProps, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomBar } from '@/components/BottomBar';
 import { Icon, type IconName } from '@/components/Icon';
 import { Picture } from '@/components/Picture';
+import { useLook } from '@/hooks/useLook';
 import { OFFLINE } from '@/lib/api';
 import type { Art } from '@/lib/art';
 import { color, fontFor, tint, type Tint, type Type, type as scale } from '@/lib/theme';
@@ -16,7 +17,13 @@ import { color, fontFor, tint, type Tint, type Type, type as scale } from '@/lib
 const plain = (node: React.ReactNode): string => (Array.isArray(node) ? node.map(plain).join('') : typeof node === 'string' ? node : '');
 
 export function T({ v = 'body', soft, tone, center, style, ...rest }: TextProps & { v?: Type; soft?: boolean; tone?: string; center?: boolean }) {
+  const look = useLook();
   const [size, line, weight] = scale[v];
+  // Bigger words from the app's own setting, on top of the phone's.
+  const big = size > 24 ? 1 + (look.size - 1) / 2 : look.size;
+  const given = StyleSheet.flatten(style) ?? {};
+  const sized = look.size === 1 ? null : { fontSize: (given.fontSize ?? size) * big, lineHeight: (given.lineHeight ?? line) * big };
+  const quiet = soft || tone === color.soft || tone === color.softOnTint;
   const words = plain(rest.children);
   // Indian scripts reach further above and below the line. Our two fonts for them are 1.7 times as tall as their size.
   const tall = /[\u0900-\u097F\u0C80-\u0CFF]/.test(words) ? 1.7 : /[\u0980-\u0D7F]/.test(words) ? 1.45 : 0;
@@ -24,13 +31,14 @@ export function T({ v = 'body', soft, tone, center, style, ...rest }: TextProps 
     <Text
       maxFontSizeMultiplier={size > 24 ? 1.3 : undefined}
       {...rest}
-      style={[{ fontFamily: fontFor(words, weight), fontSize: size, lineHeight: tall ? Math.ceil(size * tall) : line, letterSpacing: size > 24 ? -size * 0.02 : 0, color: tone ?? (soft ? color.soft : color.ink), textAlign: center ? 'center' : undefined }, style]}
+      style={[{ fontFamily: fontFor(words, weight), fontSize: size, lineHeight: tall ? Math.ceil(size * tall) : line, letterSpacing: size > 24 ? -size * 0.02 : 0, color: look.strong && quiet ? color.ink : tone ?? (soft ? color.soft : color.ink), textAlign: center ? 'center' : undefined }, style, sized && { fontSize: sized.fontSize, lineHeight: tall ? Math.ceil(sized.fontSize * tall) : sized.lineHeight }]}
     />
   );
 }
 
 export function Card({ tint: t, children, style, onPress, label }: { tint?: Tint; children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; label?: string }) {
-  const look = [s.card, { backgroundColor: t ? tint[t] : color.white }, style];
+  const { strong } = useLook();
+  const look = [s.card, { backgroundColor: t ? tint[t] : color.white }, strong && s.edge, style];
   if (!onPress) return <View style={look}>{children}</View>;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [look, pressed && s.pressed]}>{children}</Pressable>;
 }
@@ -57,11 +65,12 @@ export function Empty({ title, detail }: { title: string; detail: string }) {
 export function Button({ title, onPress, look = 'main', small, icon, busy, disabled, tone, style, label }: {
   title: string; onPress: () => void; look?: 'main' | 'white' | 'line'; small?: boolean; icon?: IconName; busy?: boolean; disabled?: boolean; tone?: string; style?: StyleProp<ViewStyle>; label?: string;
 }) {
+  const { strong } = useLook();
   const ink = tone ?? (look === 'main' ? color.white : color.ink);
   return (
     <Pressable
       accessibilityRole="button" accessibilityLabel={label ?? title} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress}
-      style={({ pressed }) => [s.button, small && s.buttonSmall, { backgroundColor: look === 'main' ? color.teal : color.white }, look === 'line' && s.outlined, pressed && s.pressed, disabled && { opacity: 0.45 }, style]}
+      style={({ pressed }) => [s.button, small && s.buttonSmall, { backgroundColor: look === 'main' ? color.teal : color.white }, look === 'line' && s.outlined, strong && look !== 'main' && s.edge, pressed && s.pressed, disabled && { opacity: 0.45 }, style]}
     >
       {busy ? <ActivityIndicator color={ink} /> : (
         <>
@@ -84,6 +93,7 @@ export function RoundButton({ icon, label, onPress, fill = color.white, tone, si
 
 /** Pick one or more. */
 export function Choices<V extends string>({ label, options, value, onChange }: { label?: string; options: readonly (readonly [V, string])[]; value: V | V[]; onChange: (v: V) => void }) {
+  const { strong } = useLook();
   return (
     <View style={{ gap: 8 }}>
       {label && <T v="label">{label}</T>}
@@ -92,7 +102,7 @@ export function Choices<V extends string>({ label, options, value, onChange }: {
           const on = Array.isArray(value) ? value.includes(v) : value === v;
           return (
             <Pressable key={v} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: on }} onPress={() => onChange(v)}
-              style={({ pressed }) => [s.choice, on && { backgroundColor: color.teal, borderColor: color.teal }, pressed && s.pressed]}>
+              style={({ pressed }) => [s.choice, strong && s.edge, on && { backgroundColor: color.teal, borderColor: color.teal }, pressed && s.pressed]}>
               <T v="label" tone={on ? color.white : color.ink}>{name}</T>
             </Pressable>
           );
@@ -103,10 +113,11 @@ export function Choices<V extends string>({ label, options, value, onChange }: {
 }
 
 export function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
+  const { strong, size } = useLook();
   return (
     <View style={{ gap: 6 }}>
       <T v="label">{label}</T>
-      <TextInput accessibilityLabel={label} placeholderTextColor={color.hint} {...rest} style={[s.input, { fontFamily: fontFor(rest.value ?? '', 'SemiBold') }, rest.multiline && { textAlignVertical: 'top' }, style]} />
+      <TextInput accessibilityLabel={label} placeholderTextColor={color.hint} {...rest} style={[s.input, { fontFamily: fontFor(rest.value ?? '', 'SemiBold'), fontSize: 18 * size }, strong && s.edge, rest.multiline && { textAlignVertical: 'top' }, style]} />
     </View>
   );
 }
@@ -236,6 +247,48 @@ export function Tick({ on, size = 30 }: { on: boolean; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: on ? color.teal : color.off, backgroundColor: on ? color.teal : color.white, alignItems: 'center', justifyContent: 'center' }}>{on && <Icon name="check" size={size * 0.56} tone={color.white} width={3} />}</View>;
 }
 
+/** Pick one of these. The chosen one has a dark edge. */
+export function Pick({ on, left, title, detail, right, onPress }: { on: boolean; left?: React.ReactNode; title: string; detail?: string; right?: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={[title, detail, right].filter(Boolean).join('. ')} onPress={onPress}
+      style={({ pressed }) => [s.card, { backgroundColor: color.white, paddingVertical: 14, borderWidth: 2.5, borderColor: on ? color.teal : color.white }, pressed && s.pressed]}>
+      <Item left={left} title={title} detail={detail} right={right ? <T v="strong">{right}</T> : undefined} />
+    </Pressable>
+  );
+}
+
+/** Things to switch on and off, in one card. */
+export function Toggles({ items }: { items: { key: string; title: string; detail?: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }[] }) {
+  return (
+    <Card style={{ paddingVertical: 4, gap: 0 }}>
+      {items.map((x, i) => (
+        <View key={x.key} style={[s.listRow, i < items.length - 1 && s.ruled]}>
+          <Item title={x.title} detail={x.detail} right={<Switch accessibilityLabel={x.title} value={x.on} disabled={x.disabled} trackColor={{ true: color.teal, false: color.off }} ios_backgroundColor={color.off} thumbColor={color.white} onValueChange={x.onChange} />} />
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/** Things to do, in order. */
+export function Numbered({ steps }: { steps: string[] }) {
+  return (
+    <Card>
+      {steps.map((x, i) => (
+        <View key={x} style={{ flexDirection: 'row', gap: 12 }}>
+          <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: tint.lavender, alignItems: 'center', justifyContent: 'center' }}><T v="label" maxFontSizeMultiplier={1.2}>{i + 1}</T></View>
+          <T v="said" style={{ flex: 1, paddingTop: 3 }}>{x}</T>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/** How much of something, as a bar. */
+export function Bar({ part, fill = color.teal, back = color.rule }: { part: number; fill?: string; back?: string }) {
+  return <View style={{ height: 11, borderRadius: 6, backgroundColor: back, overflow: 'hidden' }}><View style={{ width: `${Math.max(0, Math.min(1, part)) * 100}%`, minWidth: part > 0 ? 11 : 0, height: 11, borderRadius: 6, backgroundColor: fill }} /></View>;
+}
+
 /** A tinted card that explains one thing. */
 export function Note({ tint: t = 'green', icon = 'phone', art, title, detail, onPress }: { tint?: Tint; icon?: IconName; art?: Art; title: string; detail?: string; onPress?: () => void }) {
   return <Card tint={t} onPress={onPress} label={[title, detail].filter(Boolean).join('. ')}><Item onTint left={<Holder icon={icon} art={art} />} title={title} detail={detail} right={onPress && <Icon name="next" size={20} />} /></Card>;
@@ -279,6 +332,7 @@ export const s = StyleSheet.create({
   button: { minHeight: 54, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 8, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   buttonSmall: { minHeight: 46, paddingHorizontal: 16 },
   outlined: { borderWidth: 1.5, borderColor: color.line },
+  edge: { borderWidth: 1.5, borderColor: color.ink },
   pressed: { opacity: 0.7, transform: [{ scale: 0.98 }] },
   choice: { minHeight: 44, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1.5, borderColor: color.line, backgroundColor: color.white, justifyContent: 'center' },
   input: { fontSize: 18, color: color.ink, backgroundColor: color.white, borderWidth: 1.5, borderColor: color.line, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, minHeight: 52 },

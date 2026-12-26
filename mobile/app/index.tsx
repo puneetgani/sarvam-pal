@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomBar } from '@/components/BottomBar';
 import { Icon } from '@/components/Icon';
 import { Badge, Face } from '@/components/Picture';
-import { Card, Done, Holder, Item, RoundButton, s, T } from '@/components/ui';
+import { Card, Done, Heading, Holder, Item, Note as Notice, RoundButton, s, T } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useData, useFamily } from '@/hooks/useData';
 import { useStill } from '@/hooks/useStill';
@@ -23,7 +23,7 @@ export default function Home() {
   const router = useRouter();
   const { me, takeNext } = useAuth();
   const insets = useSafeAreaInsets();
-  const { people, find } = useFamily();
+  const { people, find, data: family } = useFamily();
   const now = new Date();
   const soon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14);
   const notes = useData<Note[]>('/notes');
@@ -42,7 +42,8 @@ export default function Home() {
       if (sent || lost) setSentLater([sent && `${sent === 1 ? 'Your recording is' : `${sent} recordings are`} in the family chat now.`, lost && 'Pal couldn’t hear any words in one of them.'].filter(Boolean).join(' '));
     });
   }, [online]);
-  const waiting = news.data?.asks.length ?? 0;
+  // In quiet hours only someone being hurt puts a number on the bell.
+  const waiting = (news.data?.asks ?? []).filter((x) => !news.data?.quiet || x.kind === 'alarm').length;
   const alarm = news.data?.asks.find((x) => x.kind === 'alarm');
 
   const note = notes.data?.[0];
@@ -50,6 +51,7 @@ export default function Home() {
   // Their message is on the call page too, so it only gets its own card when there is no call to open.
   const fresh = (updates.data ?? []).filter((u) => u.from_id !== note?.person_id && (!u.delivered_at || daysAway(u.created_at) === 0)).slice(0, 2);
   const next = events.data?.events.find((e) => new Date(e.starts_at) > now);
+  const first = !!family && people.length === 1 && !goals.data?.length && !note;
   const theirs = health.data?.find((h) => h.person_id !== me?.id && h.due > 0) ?? health.data?.find((h) => h.due > 0);
 
   return (
@@ -58,8 +60,8 @@ export default function Home() {
         <View style={s.row}>
           {me && <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings')}><Face name={me.name} picture={me.picture} color={me.color} size={48} /></Pressable>}
           <View style={{ flex: 1 }}>
-            <T v="small" soft>{now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long' })}</T>
-            <T v="title" style={{ fontSize: 22, lineHeight: 29 }} accessibilityRole="header">{me ? `${greeting()}, ${me.name}` : greeting()}</T>
+            <T v="small" soft>{first ? 'Welcome to Pal' : now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long' })}</T>
+            <T v="title" style={{ fontSize: 22, lineHeight: 29 }} accessibilityRole="header">{me ? `${first ? 'Hello' : greeting()}, ${me.name}` : greeting()}</T>
           </View>
           <RoundButton icon="book" label="What Pal remembers" onPress={() => router.push('/memory')} />
           <View>
@@ -74,7 +76,7 @@ export default function Home() {
           </Card>
         )}
         {!!sentLater && <Done title={sentLater} />}
-        <Talk people={people.filter((p) => !p.me).slice(0, 4)} />
+        <Talk first={first} people={people.filter((p) => !p.me).slice(0, 4)} />
 
         {note && from && (
           <Card style={h.slim} onPress={() => router.push({ pathname: '/call/[id]', params: { id: note.id } })}>
@@ -85,18 +87,25 @@ export default function Home() {
           <Card key={u.id} style={h.slim}><Item left={<Face name={u.from_name} color={u.from_color} size={46} />} title={`A message from ${u.from_name}`} detail={u.text} /></Card>
         ))}
 
-        <View style={{ flexDirection: 'row', gap: 10 }}>
+        {first ? (
+          <>
+            <Heading>Three things to start</Heading>
+            <Notice tint="pink" icon="family" title="Add your parents" detail="Pal asks them first" onPress={() => router.push('/family/invite')} />
+            <Notice tint="lavender" art="goals" title="Set one small goal" detail="A daily walk is a good first one" onPress={() => router.push('/goal/new')} />
+            <Notice tint="yellow" icon="lock" title="Choose what Pal may share" detail="Nothing is shared yet" onPress={() => router.push('/sharing')} />
+          </>
+        ) : <View style={{ flexDirection: 'row', gap: 10 }}>
           <Tile href="/goals" tint="lavender" picture="goals" title="Goals" detail={goals.data?.length ? `${goals.data.length} with family` : 'Set one'} />
           <Tile href="/calendar" tint="blue" picture="calendar" title="Calendar" detail={next ? `${find(next.person_id)?.name ?? 'Everyone'}, ${dayName(next.starts_at)}` : 'Add a plan'} />
           <Tile href="/health" tint="yellow" picture="health" title="Health" detail={theirs ? `${theirs.person_id === me?.id ? 'You' : find(theirs.person_id)?.name}: ${theirs.taken} of ${theirs.due}` : 'Medicines'} />
-        </View>
+        </View>}
       </ScrollView>
       <BottomBar />
     </View>
   );
 }
 
-function Talk({ people }: { people: Person[] }) {
+function Talk({ people, first }: { people: Person[]; first: boolean }) {
   const router = useRouter();
   const still = useStill();
   const [ring] = useState(() => new Animated.Value(1));
@@ -120,8 +129,8 @@ function Talk({ people }: { people: Person[] }) {
         </Pressable>
         {people.map((p, i) => <View key={p.id} pointerEvents="none" style={[StyleSheet.absoluteFill, corners[i], { right: undefined, bottom: undefined }]}><Face name={p.name} picture={p.picture} color={p.color} size={52} ring={3} /></View>)}
       </View>
-      <T v="big" center style={{ marginTop: 6 }}>Tap and talk to Pal</T>
-      <T v="small" soft center style={{ fontSize: 16 }}>In any language you like</T>
+      <T v="big" center style={{ marginTop: 6 }}>{first ? 'Say hello to Pal' : 'Tap and talk to Pal'}</T>
+      <T v="small" soft center style={{ fontSize: 16 }}>{first ? 'Try “Pal, what can you do?”' : 'In any language you like'}</T>
     </View>
   );
 }

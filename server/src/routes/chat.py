@@ -77,7 +77,7 @@ async def hear_language(me: Me, message_id: str, language: Language):
     t = {"text": m["text"]} if language == m["language"] else db.row("SELECT text FROM translations WHERE message_id=? AND language=?", m["id"], language)
     if not t or not t["text"]:
         raise HTTPException(404, "There are no words in that language yet.")
-    return wav(await sarvam.speak(t["text"], language))
+    return wav(await sarvam.speak(t["text"], language, me))
 
 
 class Wrong(BaseModel):

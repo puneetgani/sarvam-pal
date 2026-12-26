@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 
-from pal import db
+from pal import brain, db
 from pal.web import Me, card
 
 router = APIRouter()
@@ -32,6 +32,11 @@ def alarm_view(a: dict) -> dict:
         "person": card(p) | {"phone": p["phone"]},  # whoever they trust with this may ring them
         "nearby": [card(x) | {"told": x["id"] in json.loads(a["viewers"])} for x in near],
         "handled_by": by and {"id": by["id"], "name": by["name"]},
+        "handled_at": a["handled_at"],
+        "ok_at": a["ok_at"],
+        "coming": [{"person_id": i, "at": at} for i, at in json.loads(a["coming"]).items() if db.person(i)],
+        "rung": [r["person_id"] for r in db.rows("SELECT person_id FROM alarm_rings WHERE alarm_id=? ORDER BY at", a["id"])],
+        "ringing": db.row("SELECT 1 FROM trust WHERE person_id=? AND ring=1", p["id"]) is not None,
     }
 
 
@@ -49,7 +54,7 @@ def get_alarm(me: Me, alarm_id: str):
 @router.post("/alarms/{alarm_id}/handled")
 def handle_alarm(me: Me, alarm_id: str):
     alarm_for(me, alarm_id)
-    db.run("UPDATE alarms SET handled_by=? WHERE id=? AND handled_by IS NULL", me["id"], alarm_id)
+    db.run("UPDATE alarms SET handled_by=?, handled_at=? WHERE id=? AND handled_by IS NULL", me["id"], db.now_iso(), alarm_id)
     return get_alarm(me, alarm_id)
 
 
@@ -59,8 +64,12 @@ def handle_alarm(me: Me, alarm_id: str):
 @router.get("/news")
 def news(me: Me):
     """Only what I may see. Each item has a kind and a ref, and the app knows which page that opens."""
+    from routes import money, together
+    from routes import people as people_routes
+
     now, people = db.now(), {p["id"]: p for p in db.family(me["family_id"])}
     names = {i: "you" if i == me["id"] else p["name"] for i, p in people.items()}
+    tell = people_routes.told_about(me)
     asks, know = [], []
 
     def add(to: list, kind: str, ref: str, title: str, detail: str, person_id: str | None, at: str) -> None:
@@ -69,6 +78,9 @@ def news(me: Me):
     for a in get_alarms(me):
         if not a["handled_by"]:
             add(asks, "alarm", a["id"], f"{a['person']['name']} needs help", a["text"], a["person"]["id"], a["created_at"])
+    if me["break_until"] > db.today():
+        return {"asks": asks, "know": [], "quiet": True}
+    together.call_news(me, lambda *x: add(asks, *x), names)
     for r in db.rows("SELECT * FROM requests WHERE owner_id=? AND status='waiting' ORDER BY created_at DESC", me["id"]):
         add(asks, "request", r["id"], f"May Pal tell {names.get(r['asker_id'], 'them')}?", r["question"], r["asker_id"], r["created_at"])
     for g in db.visible_goals(me):
@@ -86,8 +98,47 @@ def news(me: Me):
             if title:
                 add(asks, "ride", e["id"], title, e["title"], e["person_id"], e["starts_at"])
 
-    if me["news"] == "all":
-        since = (now - timedelta(days=3)).isoformat(timespec="seconds")
+    money.money_news(me, lambda *x: add(asks, *x), lambda *x: add(know, *x), names)
+    since = (now - timedelta(days=3)).isoformat(timespec="seconds")
+    for g in db.visible_goals(me):
+        if g["person_id"] == me["id"] and g["nudge"] and g["status"] == "active" and g["paused_until"] <= db.today() and not g["week"][-1]:
+            at = now.replace(hour=int(g["nudge"][:2]), minute=int(g["nudge"][3:]), second=0)
+            if at <= now <= at + timedelta(hours=2):
+                add(
+                    know,
+                    "nudge",
+                    g["id"],
+                    g["title"][:1].upper() + g["title"][1:],
+                    "You asked Pal to remind you now",
+                    g["from_id"],
+                    at.isoformat(timespec="seconds"),
+                )
+    if tell["medicine"]:
+        for p in people.values():
+            if p["id"] != me["id"] and db.can_see(me["id"], p["id"], "health"):
+                late = [
+                    f"{m['name']}, {x['slot']}"
+                    for m in db.medicines_today(p["id"])
+                    for x in m["slots"]
+                    if not x["taken"] and now.strftime("%H:%M") > f"{int(db.SLOTS[x['slot']][:2]) + 1:02}{db.SLOTS[x['slot']][2:]}"
+                ]
+                if late:
+                    add(know, "medicine", p["id"], f"{p['name']} hasn't ticked off a medicine", "; ".join(late[:3]), p["id"], db.now_iso())
+    for d in brain.big_days(me["family_id"], 7):
+        when = "today" if d["in_days"] == 0 else "tomorrow" if d["in_days"] == 1 else f"in {d['in_days']} days"
+        add(know, "day", d["id"], d["title"], f"It's {when}", d["person_id"], db.now_iso())
+    if now.weekday() == 1 and tell["calls"]:
+        add(know, "week", db.today(), "The week at home", "Calls, medicines and what's still needed", None, db.now_iso())
+    if tell["chat"]:
+        for m in db.rows(
+            "SELECT * FROM messages WHERE family_id=? AND photo='' AND created_at>? ORDER BY created_at DESC LIMIT 4",
+            me["family_id"],
+            (now - timedelta(days=1)).isoformat(timespec="seconds"),
+        ):
+            if m["sender_id"] in names and m["sender_id"] != me["id"]:
+                said = db.row("SELECT text FROM translations WHERE message_id=? AND language=?", m["id"], me["language"])
+                add(know, "chat", m["id"], f"{names[m['sender_id']]} wrote in the chat", (said or m)["text"][:140], m["sender_id"], m["created_at"])
+    if tell["calls"]:
         for r in db.rows("SELECT * FROM relays WHERE to_id=? AND created_at>? AND from_id!=to_id ORDER BY created_at DESC LIMIT 6", me["id"], since):
             who = people.get(r["from_id"])
             if who:
@@ -124,4 +175,4 @@ def news(me: Me):
         for c in db.rows("SELECT * FROM planned_calls WHERE asked_by=? AND status='waiting' ORDER BY at", me["id"]):
             if c["person_id"] in names:
                 add(know, "planned", c["person_id"], f"Pal will call {names[c['person_id']]}", "", c["person_id"], c["at"])
-    return {"asks": asks, "know": know}
+    return {"asks": asks, "know": know, "quiet": people_routes.is_quiet_now(me) or not tell["yes"]}

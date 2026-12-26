@@ -39,7 +39,7 @@ Me = Annotated[dict, Depends(signed_in)]
 
 def relative(me: dict, person_id: str) -> dict:
     p = db.person(person_id)
-    if not p or p["family_id"] != me["family_id"]:
+    if not p or p["family_id"] != me["family_id"] or p["leaving"]:
         raise HTTPException(404, "That person isn't in your family.")
     return p
 

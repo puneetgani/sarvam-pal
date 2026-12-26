@@ -233,4 +233,4 @@ async def hear_answer(me: Me, document_id: str, answer_id: str):
     x = db.row("SELECT * FROM paper_chat WHERE id=? AND document_id=? AND person_id=?", answer_id, d["id"], me["id"])
     if not x:
         raise HTTPException(404, "That's no longer there.")
-    return wav(await sarvam.speak(x["answer"], x["language"]))
+    return wav(await sarvam.speak(x["answer"], x["language"], me))

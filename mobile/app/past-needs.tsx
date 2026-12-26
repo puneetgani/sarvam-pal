@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 
@@ -13,6 +14,7 @@ import { capital } from '@/lib/words';
 const tints: Tint[] = ['yellow', 'blue', 'green', 'lavender', 'pink'];
 
 export default function PastNeedsScreen() {
+  const router = useRouter();
   const past = useData<PastNeeds>('/needs/past');
   const { find, me } = useFamily();
   const { busy, problem, run } = useAction();
@@ -48,7 +50,8 @@ export default function PastNeedsScreen() {
       {next && (
         <Card tint="yellow">
           <Item onTint left={<Badge name={pictureFor(next.item)} />} title={`${capital(next.item)} lasts about ${about(next.every_days!)}`} detail={`Shall Pal remind you on ${shortDay(due(next.last, next.every_days!).toISOString())}?`} />
-          <Pair><Button small title="Yes, remind me" busy={busy === 'remind'} onPress={remind} /><Button small look="white" title="No thanks" onPress={() => setSettled([...settled, next.item])} /></Pair>
+          <Pair><Button small title="Make it monthly" onPress={() => router.push({ pathname: '/shop/monthly', params: { person: past.data!.items.find((n) => n.item === next.item)?.for_id ?? '' } })} /><Button small look="white" title="Remind me once" busy={busy === 'remind'} onPress={remind} /></Pair>
+          <Pair><Button small look="white" title="No thanks" onPress={() => setSettled([...settled, next.item])} /></Pair>
         </Card>
       )}
       <OrSay>Once something has been bought twice, Pal can tell how long it lasts.</OrSay>

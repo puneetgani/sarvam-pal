@@ -39,6 +39,7 @@ export default function AddEvent() {
       footer={<View style={{ paddingHorizontal: 18, paddingBottom: 34, paddingTop: 8, gap: 8 }}><Problem text={problem} /><Button title={id ? 'Save' : 'Add it'} busy={busy === 'save'} disabled={!f.title.trim()} onPress={save} /></View>}>
       <Field label="What is it?" value={f.title} onChangeText={(title) => put({ title })} placeholder="Lunch with Chachu" />
       <When label="Day and time" value={f.at} onChange={(at) => put({ at })} />
+      {!id && people.length > 1 && <Button small look="line" icon="clock" title="When is everyone free?" style={{ alignSelf: 'flex-start' }} onPress={() => router.push({ pathname: '/free', params: { title: f.title } })} />}
       <Choices label="Who’s going?" options={[['', 'Everyone'], ...people.map((p) => [p.id, p.me ? 'Just me' : p.name] as const)]} value={f.person_id} onChange={(person_id) => put({ person_id })} />
       <Field label="Where?" value={f.place} onChangeText={(place) => put({ place })} />
       <Choices label="What kind?" options={[['event', 'A plan'], ['visit', 'Doctor or test']]} value={f.kind} onChange={(k) => put({ kind: k })} />

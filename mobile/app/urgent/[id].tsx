@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 import { Linking, View } from 'react-native';
 
@@ -9,11 +9,13 @@ import { api } from '@/lib/api';
 import { color } from '@/lib/theme';
 import type { Alarm } from '@/lib/types';
 import { ago } from '@/lib/when';
+import { both } from '@/lib/words';
 
 export default function Urgent() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const alarm = useData<Alarm>(`/alarms/${id}`, 5000);
-  const { me } = useFamily();
+  const { me, find } = useFamily();
+  const router = useRouter();
   const { busy, problem, run } = useAction();
   const a = alarm.data;
   const dial = (n: string) => run('dial', async () => { await Linking.openURL(`tel:${n}`).catch(() => { throw new Error(`This phone can’t make calls. Ring ${n} from another one.`); }); });
@@ -32,8 +34,9 @@ export default function Urgent() {
             </Card>
           )}
           {a.handled_by ? <Done title={a.handled_by.id === me?.id ? 'You’ve got it' : `${a.handled_by.name} is handling it`} detail="Everyone Pal told can see this." />
-            : <Button look="white" title="I’m handling it" busy={busy === 'mine'} onPress={() => run('mine', async () => alarm.replace(await api.post(`/alarms/${id}/handled`)))} />}
-          <View style={{ paddingHorizontal: 20 }}><T soft center>This shows to everyone {a.person.name} trusts until one person says they’ve got it. Pal has not rung anyone.</T></View>
+            : <Button look="white" title="I’m handling it" busy={busy === 'mine'} onPress={() => run('mine', async () => { await api.post(`/alarms/${id}/handled`); router.replace({ pathname: '/urgent/handled/[id]', params: { id } }); })} />}
+          {a.handled_by && <Button look="white" title="See what’s happening" onPress={() => router.replace({ pathname: '/urgent/handled/[id]', params: { id } })} />}
+          <View style={{ paddingHorizontal: 20 }}><T soft center>This shows to everyone {a.person.name} trusts until one person says they’ve got it. {a.rung.length ? `Pal rang ${both(a.rung.map((p) => (p === me?.id ? 'you' : find(p)?.name ?? '')).filter(Boolean))}.` : 'Pal has not rung anyone.'}</T></View>
         </>
       )}
     </Screen>

@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from livekit import api as lk
 from pydantic import BaseModel, Field, StringConstraints
 
-from pal import brain, config, db, health, memory, plan, sarvam, tools
+from pal import brain, config, db, health, memory, outside, plan, sarvam, tools
 from pal.web import (
     Clock,
     Language,
@@ -38,7 +38,7 @@ from pal.web import (
     upload,
     wav,
 )
-from routes import calendar, chat, goals, home, needs, settings, signin, zepto
+from routes import calendar, care, chat, goals, home, money, needs, people, settings, signin, together, zepto
 from routes import family as family_routes
 from routes import health as health_routes
 
@@ -58,7 +58,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Pal", lifespan=lifespan)
-for part in (signin, zepto, settings, family_routes, home, chat, needs, goals, calendar, health_routes):
+for part in (signin, zepto, settings, family_routes, people, home, together, chat, needs, money, goals, calendar, care, health_routes):
     app.include_router(part.router)
 
 
@@ -123,11 +123,16 @@ class Profile(BaseModel):
     ask_about: list[Literal["medicines", "goals", "needs"]] | None = None
     role: Role | None = None
     picture: Drawn | None = None
+    pal_calls: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    phone2: Phone | None = None
+    speaks: Literal["", "slower", "louder"] | None = None
+    med_rings: bool | None = None  # ring them when a medicine is due
+    upi: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([\w.\-]{2,64}@[A-Za-z][A-Za-z0-9.]{1,63})?$")] | None = None
 
 
 @app.get("/me")
 def get_me(me: Me):
-    return card(me) | {k: me[k] for k in ("phone", "call_time", "call_days")}
+    return card(me) | {k: me[k] for k in ("phone", "call_time", "call_days", "upi")} | {"captions": bool(me["captions"]), "break_until": me["break_until"]}
 
 
 def edit_person(person_id: str, body: Profile) -> None:
@@ -135,7 +140,7 @@ def edit_person(person_id: str, body: Profile) -> None:
     if body.phone is not None and body.phone != old["phone"]:
         db.run("UPDATE people SET consent='' WHERE id=?", person_id)  # a different phone may be a different person's
     for k, v in body.model_dump(exclude_none=True).items():
-        v = json.dumps(list(dict.fromkeys(v))) if isinstance(v, list) else v
+        v = json.dumps(list(dict.fromkeys(v))) if isinstance(v, list) else int(v) if isinstance(v, bool) else v
         db.run(f"UPDATE people SET {k}=? WHERE id=?", v, person_id)  # keys come from Profile, not the request
 
 
@@ -191,6 +196,9 @@ def get_person(me: Me, person_id: str):
         "code": p["code"] if manage and not p["joined_at"] else None,
         "phone": p["phone"] if manage or db.can_see(me["id"], p["id"], "number") else "",
         "consent": p["consent"],
+        "said_yes": p["said_yes"] if manage else "",
+        "med_rings": bool(p["med_rings"]),
+        **{k: p[k] if manage else "" for k in ("pal_calls", "phone2", "speaks")},
         "ask_about": json.loads(p["ask_about"]),
         "has_phone": bool(p["phone"]),
         "call_time": p["call_time"],
@@ -213,7 +221,7 @@ def edit_relative(me: Me, person_id: str, body: Profile):
 
 @app.get("/shares")
 def get_shares(me: Me):
-    mine = db.rows("SELECT topic, viewer_id FROM shares WHERE owner_id=?", me["id"])
+    mine = db.rows("SELECT topic, viewer_id FROM shares WHERE owner_id=?1 UNION SELECT topic, viewer_id FROM held_shares WHERE owner_id=?1", me["id"])
     return {t: [s["viewer_id"] for s in mine if s["topic"] == t] for t in db.TOPICS}
 
 
@@ -244,7 +252,7 @@ async def hear_update(me: Me, update_id: str):
     r = db.row("SELECT text FROM relays WHERE id=? AND to_id=?", update_id, me["id"])
     if not r:
         raise HTTPException(404, "That's no longer there.")
-    return wav(await sarvam.speak(r["text"], await sarvam.detect_language(r["text"], me["language"])))
+    return wav(await sarvam.speak(r["text"], await sarvam.detect_language(r["text"], me["language"]), me))
 
 
 @app.get("/notes")
@@ -355,7 +363,7 @@ async def hear_message(me: Me, message_id: str):
     v = message_view(m, me)
     if not v["text"]:
         raise HTTPException(404, "There are no words with this photo.")
-    return wav(await sarvam.speak(v["translation"] or v["text"], me["language"] if v["translation"] else v["language"]))
+    return wav(await sarvam.speak(v["translation"] or v["text"], me["language"] if v["translation"] else v["language"], me))
 
 
 # Shop
@@ -388,6 +396,7 @@ class NeedStatus(BaseModel):
     status: Literal["open", "claimed", "done"] | None = None
     item: Short | None = None
     quantity: Maybe | None = None
+    price: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
 
 
 @app.patch("/needs/{need_id}")
@@ -395,7 +404,7 @@ def change_need(me: Me, need_id: str, body: NeedStatus):
     n = ours(me, "needs", need_id, "family")
     if body.status == "claimed" and n["status"] == "claimed" and n["claimed_by"] != me["id"]:
         raise HTTPException(409, f"{db.person(n['claimed_by'])['name']} is already getting this.")
-    for k in ("item", "quantity"):
+    for k in ("item", "quantity", "price"):
         if getattr(body, k) is not None:
             db.run(f"UPDATE needs SET {k}=? WHERE id=?", getattr(body, k), need_id)
     if body.status:
@@ -524,10 +533,27 @@ def remove_event(me: Me, event_id: str):
 @app.get("/memories")
 def get_memories(me: Me):
     return [
-        {k: m[k] for k in ("id", "owner_id", "owner_name", "text", "source", "category", "created_at")}
+        {k: m[k] for k in ("id", "owner_id", "owner_name", "text", "source", "category", "created_at", "about_id")}
         | {"private": bool(m["private"]), "mine": m["owner_id"] == me["id"]}
         for m in db.visible_memories(me)
     ]
+
+
+class Remember(BaseModel):
+    text: Text
+    about_id: str | None = None
+    who: Annotated[list[str], Field(max_length=20)] = []  # who else may know. Empty is only me, "*" is everyone
+
+
+@app.post("/memories")
+async def remember_this(me: Me, body: Remember):
+    if db.looks_secret(body.text):
+        raise HTTPException(422, "Pal never keeps PINs, passwords or codes. Keep that somewhere safe, and share it with nobody.")
+    about = relative(me, body.about_id)["id"] if body.about_id else None
+    who = "*" if "*" in body.who else ",".join(relative(me, i)["id"] for i in body.who)
+    m = await memory.remember(me, outside.hide_numbers(body.text), "Told Pal", not who)
+    db.run("UPDATE memories SET about_id=?, only_for=?, private=? WHERE id=?", about, who, int(not who), m["id"])
+    return get_memories(me)
 
 
 def my_memory(me: dict, memory_id: str) -> None:
@@ -543,6 +569,8 @@ class MemoryChange(BaseModel):
 @app.patch("/memories/{memory_id}")
 async def correct_memory(me: Me, memory_id: str, body: MemoryChange):
     my_memory(me, memory_id)
+    if body.text and db.looks_secret(body.text):
+        raise HTTPException(422, "Pal never keeps PINs, passwords or codes.")
     if body.text:
         await memory.correct(memory_id, body.text)
     if body.private is not None:
@@ -661,7 +689,7 @@ async def hear_document(me: Me, document_id: str):
     if d["status"] != "ready":
         raise HTTPException(409, "Pal is still reading this.")
     shown = await health.view_in(d, me["language"])
-    return wav(await sarvam.speak(shown["result"]["explanation"], shown.get("language", d["language"])))
+    return wav(await sarvam.speak(shown["result"]["explanation"], shown.get("language", d["language"]), me))
 
 
 @app.delete("/documents/{document_id}")
@@ -748,6 +776,8 @@ async def phone_call_ended(call_id: str, request: Request):
         return {"ok": True}
     if body.get("status") != "connected":
         db.run("UPDATE calls SET status=?, error=? WHERE id=?", body.get("status", "failed"), str(body.get("failure_reason") or "")[:300], call_id)
+        if body.get("status") in ("no_answer", "busy"):
+            later(brain.try_other_number(c))
         return {"ok": True}
     turns = [{"who": "them" if t.get("role") == "user" else "pal", "text": t.get("en_text", "")} for t in body.get("interaction_transcript") or []]
     db.run("UPDATE calls SET status='ended', transcript=?, touched_at=? WHERE id=?", json.dumps(turns, ensure_ascii=False), db.now_iso(), call_id)
@@ -774,7 +804,7 @@ async def finish_calls() -> None:
 
 async def scheduled_calls() -> None:
     now = db.now()
-    for p in db.rows("SELECT * FROM people WHERE phone!='' AND call_time=?", now.strftime("%H:%M")):
+    for p in db.rows("SELECT * FROM people WHERE phone!='' AND leaving='' AND call_time=?", now.strftime("%H:%M")):
         if not family_routes.is_call_day(p, now) or brain.is_quiet(p) or brain.needs_consent(p) or brain.why_not_ring(p):
             continue
         # Someone in the family makes the first call. Pal never starts ringing a new number by itself.
@@ -789,8 +819,12 @@ async def rounds() -> None:
             await finish_calls()
             await family_routes.ring_planned()  # a person asked for each of these
             db.forget_old_words()
+            await brain.ring_trusted()  # only where the family turned it on
+            money.ask_repeats()
+            people.people_rounds()
             if config.AUTO_CALLS:
                 await scheduled_calls()
+                await brain.medicine_calls()
         except Exception:
             log.exception("background round failed")
         await asyncio.sleep(2)

@@ -25,7 +25,11 @@ def about_health(me: dict, e: dict) -> bool:
 
 def event_view(me: dict, e: dict) -> dict:
     sees = about_health(me, e)
-    return e | {"take": json.loads(e["take"]) if sees else [], "questions": json.loads(e["questions"]) if sees else [], "health_shared": sees}
+    return (
+        e
+        | {"take": json.loads(e["take"]) if sees else [], "questions": json.loads(e["questions"]) if sees else [], "health_shared": sees}
+        | {"outcome": json.loads(e["outcome"] or "null") if sees else None}
+    )
 
 
 @router.get("/events/{event_id}")

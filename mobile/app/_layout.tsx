@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { LookProvider } from '@/hooks/useLook';
 import { canTalk } from '@/lib/live';
 import { color } from '@/lib/theme';
 
@@ -32,6 +33,10 @@ const more = [
   'need/add', 'need/[id]', 'basket-pay', 'order/[id]', 'past-needs', 'goal/new', 'goal/[id]', 'goal/cheer/[id]',
   'month', 'event/add', 'event/[id]', 'clash', 'ride/[id]', 'trains/[id]',
   'health/people', 'health/medicines', 'health/add', 'health/missed', 'health/scan', 'zepto', 'document/check/[id]', 'document/ask/[id]', 'document/plan/[id]', 'visit/[id]',
+  'shop/usuals', 'shop/search', 'shop/monthly', 'shop/spending', 'shop/address', 'order/change/[id]', 'order/swap/[id]', 'order/wrong/[id]', 'split/[id]', 'split/failed/[id]',
+  'health/order', 'health/shared', 'health/card', 'health/papers', 'health/bp', 'document/original/[id]', 'visit/said/[id]', 'visit/book',
+  'week', 'voice/[id]', 'chat-search', 'album', 'family-call', 'stories', 'story/[id]', 'memory/add', 'who', 'family/edit/[id]', 'family/shares/[id]', 'family/trust/[id]', 'family/answer/[id]', 'urgent/handled/[id]',
+  'leave', 'notify', 'easier', 'pal-number', 'mic-off', 'goal/quiet/[id]', 'goal/together/[id]', 'free', 'days', 'trip',
   'memory/[id]', 'settings', 'ask-first', 'your-data', 'help',
 ];
 
@@ -70,10 +75,12 @@ function Screens() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <ConnectionProvider>
-        <Screens />
-        <StatusBar style="dark" />
-      </ConnectionProvider>
+      <LookProvider>
+        <ConnectionProvider>
+          <Screens />
+          <StatusBar style="dark" />
+        </ConnectionProvider>
+      </LookProvider>
     </AuthProvider>
   );
 }

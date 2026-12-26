@@ -16,7 +16,7 @@ export default function EditMe() {
   const { busy, problem, run } = useAction();
   const [change, setChange] = useState<Record<string, string>>({});
   if (!me) return <Screen title="Your details" loading />;
-  const f = { name: me.name, place: me.place, phone: me.phone, language: me.language, role: me.role, picture: me.picture, ...change };
+  const f = { name: me.name, place: me.place, phone: me.phone, upi: me.upi, language: me.language, role: me.role, picture: me.picture, ...change };
   const put = (c: Record<string, string>) => setChange({ ...change, ...c });
   const next = () => { const at = drawnFaces.indexOf(f.picture as (typeof drawnFaces)[number]); put({ picture: at + 1 < drawnFaces.length ? drawnFaces[at + 1] : '' }); };
   const save = () => run('save', async () => { await api.patch('/me', { ...f, name: f.name.trim(), place: f.place.trim(), phone: phoneNumber(f.phone) }); await refresh(); router.back(); });
@@ -27,6 +27,8 @@ export default function EditMe() {
       <Field label="Where you live" value={f.place} onChangeText={(place) => put({ place })} />
       <Field label="Mobile number" value={f.phone} onChangeText={(phone) => put({ phone })} keyboardType="phone-pad" />
       <T v="small" soft>You sign in with this on a new phone. Your family can’t see it unless you share it.</T>
+      <Field label="UPI ID, for sharing bills" value={f.upi} onChangeText={(upi) => put({ upi: upi.trim() })} autoCapitalize="none" autoCorrect={false} placeholder="name@bank" />
+      <T v="small" soft>Only someone you ask to share a bill sees it. Never a PIN.</T>
       <Choices label="Your language" options={languages.map(([l, own]) => [l, own] as const)} value={f.language} onChange={(language) => put({ language })} />
       <Choices label="In this family you are the" options={[['son', 'Son'], ['daughter', 'Daughter'], ['parent', 'Parent'], ['other', 'Someone else']]} value={f.role} onChange={(role) => put({ role })} />
     </Screen>

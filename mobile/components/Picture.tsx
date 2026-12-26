@@ -46,7 +46,8 @@ export function Face({ name, picture, color: c = 'blue', size = 52, ring = 0 }: 
 export function pictureFor(item: string): Art {
   const words: [RegExp, Art][] = [
     [/\b(tablets?|medicines?|pills?|capsules?|syrup|strips?|insulin|drops)\b|\d\s*mg\b/i, 'pills'], [/\b(ride|cab|auto|taxi|car|lift)\b/i, 'car'],
-    [/\b(diyas?|lamps?|candles?|agarbatti)\b/i, 'diya'], [/\b(rice|dal|atta|flour|sugar|wheat|rava|poha)\b/i, 'rice'],
+    [/\b(diyas?|lamps?|candles?|agarbatti)\b/i, 'diya'], [/\b(laddu|laddoo|sweets?|mithai|holige)\b/i, 'laddu'], [/\b(dal|daal|lentils?|chana|rajma|moong|urad|besan)\b/i, 'dal'], [/\b(coffee|chicory)\b/i, 'coffee'], [/\b(tea|chai)\b/i, 'tea'], [/\b(oil|ghee)\b/i, 'oil'], [/\b(soap|shampoo|detergent)\b/i, 'soap'],
+    [/\b(spectacles|glasses|specs)\b/i, 'spectacles'], [/\b(rice|atta|flour|sugar|wheat|rava|poha)\b/i, 'rice'],
   ];
   return words.find(([w]) => w.test(item))?.[1] ?? 'groceries';
 }

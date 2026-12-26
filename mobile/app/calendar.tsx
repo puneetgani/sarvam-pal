@@ -3,10 +3,10 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Badge, Face } from '@/components/Picture';
-import { Button, Card, Empty, Item, OrSay, RoundButton, s, Screen, T } from '@/components/ui';
+import { Button, Card, Empty, Holder, Item, OrSay, RoundButton, Rows, s, Screen, T } from '@/components/ui';
 import { useData, useFamily } from '@/hooks/useData';
 import { color, deep } from '@/lib/theme';
-import type { CalendarEvent, Need } from '@/lib/types';
+import type { CalendarEvent, Need, Trip } from '@/lib/types';
 import { clock, isoDay, shortDay, weekOf } from '@/lib/when';
 import { eventArt } from '@/lib/words';
 
@@ -19,7 +19,8 @@ export default function Calendar() {
   const data = useData<Week>(`/events?start=${isoDay(week[0])}&end=${isoDay(after)}`);
   const needs = useData<Need[]>('/needs');
   const { find, me } = useFamily();
-    const router = useRouter();
+  const router = useRouter();
+  const trips = useData<Trip[]>('/trips');
   const [fine, setFine] = useState<string[]>([]);
   const events = data.data?.events ?? [];
   const today = isoDay(new Date());
@@ -96,6 +97,10 @@ export default function Calendar() {
           </View>
         );
       })}
+      <Rows items={[
+        ...(trips.data ?? []).slice(0, 2).map((t) => ({ key: t.id, title: find(t.person_id)?.me ? 'Your trip home' : `${find(t.person_id)?.name}’s trip home`, detail: `${t.place}, ${shortDay(t.goes)} to ${shortDay(t.comes)}`, left: <Holder art="house" fill="#C6E0FA" />, onPress: () => router.push({ pathname: '/trip', params: { id: t.id } }) })),
+        ...(trips.data && !trips.data.some((t) => find(t.person_id)?.me) ? [{ key: 'trip', title: 'Going home soon?', detail: 'Plan the days, trains and what to bring', left: <Holder art="house" fill="#C6E0FA" />, onPress: () => router.push('/trip') }] : []),
+      ]} />
       <OrSay>Or say “Pal, what is on this week?”</OrSay>
     </Screen>
   );

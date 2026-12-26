@@ -2,7 +2,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, View } from 'react-native';
 
-import { Original } from '@/components/Original';
 import { Badge, Picture } from '@/components/Picture';
 import { Button, Card, Choices, Empty, Item, Note, Pair, Problem, Screen, T } from '@/components/ui';
 import { useAction, useData, useFamily } from '@/hooks/useData';
@@ -21,7 +20,6 @@ export default function DocumentScreen() {
   const doc = useData<Doc>(`/documents/${id}`, 2500);
   const { find } = useFamily();
   const speech = useSpeech();
-  const [original, setOriginal] = useState(false);
   const { busy, problem, run } = useAction();
   const [chosen, setChosen] = useState<Record<number, Slot[]>>({});
   const [added, setAdded] = useState<number[]>([]);
@@ -105,13 +103,12 @@ export default function DocumentScreen() {
       {d && d.status !== 'reading' && (
         <Pair>
           {d.result && who && !who.me ? <Button look="line" title={`Tell ${who.name}`} onPress={() => router.push({ pathname: '/send', params: { to: who.id, text: `About your ${paperName[d.kind].toLowerCase()}: ${d.result!.explanation}`.slice(0, 480) } })} /> : null}
-          {d.pages > 0 ? <Button look="line" title="See the original" onPress={() => setOriginal(true)} /> : null}
+          {d.pages > 0 ? <Button look="line" title="See the original" onPress={() => router.push({ pathname: '/document/original/[id]', params: { id } })} /> : null}
         </Pair>
       )}
       <Problem text={problem} />
       {d?.result && <T v="small" soft center>Pal explains, and can misread a scan. Only the doctor diagnoses.</T>}
       {d && d.status !== 'reading' && <Button look="line" tone={color.coralDeep} title="Delete this" busy={busy === 'delete'} onPress={remove} />}
-      {d && <Original doc={d} open={original} onClose={() => setOriginal(false)} />}
     </Screen>
   );
 }

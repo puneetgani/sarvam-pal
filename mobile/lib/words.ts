@@ -16,3 +16,5 @@ const travels = (title: string) => /\b(train|travels?|travell?ing)\b/i.test(titl
 /** The drawing that suits an event. */
 export const eventArt = (title: string): Art => (travels(title) ? 'train' : /birthday/i.test(title) ? 'cake' : /diwali|deepavali|puja|pooja/i.test(title) ? 'diya' : 'calendar');
 export { travels };
+export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

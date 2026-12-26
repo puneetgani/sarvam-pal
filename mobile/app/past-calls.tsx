@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 
 import { Face } from '@/components/Picture';
-import { Choices, Empty, Heading, Rows, Screen } from '@/components/ui';
+import { Choices, Empty, Heading, Note, Rows, Screen } from '@/components/ui';
 import { useData, useFamily } from '@/hooks/useData';
 import type { PastCall } from '@/lib/types';
 import { daysAway, shortDay } from '@/lib/when';
@@ -31,6 +31,7 @@ export default function PastCalls() {
   };
   return (
     <Screen title="Past calls" detail="What was said, and what was needed" {...calls} onRefresh={calls.refresh}>
+      <Note tint="yellow" icon="month" title="The week at home" detail="Calls, medicines and what’s still needed" onPress={() => router.push('/week')} />
       {callers.length > 1 && <Choices options={[['', 'Everyone'], ...callers.map((p) => [p.id, p.me ? 'You' : p.name] as const)]} value={who} onChange={setWho} />}
       {!shown.length && <Empty title="No calls yet" detail="After someone talks to Pal and shares it with you, a short note shows here." />}
       {groups.map(([name, list]) => list.length > 0 && <React.Fragment key={name}><Heading>{name}</Heading><Rows items={list.map(row)} /></React.Fragment>)}

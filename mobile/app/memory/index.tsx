@@ -4,7 +4,7 @@ import { Alert, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Face } from '@/components/Picture';
-import { Button, Card, Empty, Item, OrSay, Problem, Screen, T } from '@/components/ui';
+import { Button, Card, Empty, Item, Problem, RoundButton, Screen, T } from '@/components/ui';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { color } from '@/lib/theme';
@@ -24,7 +24,7 @@ export default function MemoryScreen() {
   ]);
 
   return (
-    <Screen title="What Pal remembers" detail="See it, correct it or delete it" {...memories} onRefresh={memories.refresh}>
+    <Screen title="What Pal remembers" detail="See it, correct it or delete it" right={<RoundButton icon="plus" label="Remember something" onPress={() => router.push('/memory/add')} />} {...memories} onRefresh={memories.refresh}>
       <Problem text={problem} />
       {forgot && <T v="label" accessibilityLiveRegion="polite">Forgotten. Pal won’t use it again.</T>}
       {!memories.data?.length && <Empty title="Nothing yet" detail="Talk to Pal. What matters to you shows up here." />}
@@ -45,7 +45,7 @@ export default function MemoryScreen() {
           </Card>
         );
       })}
-      <OrSay>Or say “Pal, what do you know about me?”</OrSay>
+      <Button look="line" icon="book" title="Hear family stories" onPress={() => router.push('/stories')} />
     </Screen>
   );
 }

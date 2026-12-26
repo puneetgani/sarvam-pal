@@ -5,7 +5,7 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useStat
 import { api } from '@/lib/api';
 
 type Call = { call_id: string; url: string; token: string };
-type Connection = { callId: string | null; problem: string | null; connect: () => Promise<void>; disconnect: () => Promise<void> };
+type Connection = { denied: boolean; callId: string | null; problem: string | null; connect: () => Promise<void>; disconnect: () => Promise<void> };
 
 const Context = createContext<Connection | null>(null);
 
@@ -21,6 +21,7 @@ const hangUp = (call: Call) => { api.post(`/calls/${call.call_id}/end`).catch(()
 /** One conversation with Pal. Our server makes the room and sends the agent to it. */
 export function ConnectionProvider({ children }: { children: React.ReactNode }) {
   const [callId, setCallId] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const call = useRef<Call | null>(null);
   const turn = useRef(0);
@@ -36,6 +37,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
 
   const connect = useCallback(async () => {
     setProblem(null);
+    setDenied(false);
     setCallId(null);
     const mine = ++turn.current;
     try {
@@ -46,8 +48,8 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
       await start();
     } catch (e) {
       if (mine !== turn.current) return;
-      const denied = (e as Error).name === 'NotAllowedError';
-      setProblem(denied ? 'Pal needs the microphone. Turn it on for Pal in your phone settings.' : (e as Error).message);
+      setDenied((e as Error).name === 'NotAllowedError');
+      setProblem((e as Error).message);
     }
   }, [start]);
   const disconnect = useCallback(async () => {
@@ -56,6 +58,6 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
     await end();
   }, [end]);
 
-  const value = useMemo(() => ({ callId, problem, connect, disconnect }), [callId, problem, connect, disconnect]);
+  const value = useMemo(() => ({ denied, callId, problem, connect, disconnect }), [denied, callId, problem, connect, disconnect]);
   return <SessionProvider session={session}><Context.Provider value={value}>{children}</Context.Provider></SessionProvider>;
 }

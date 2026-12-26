@@ -3,13 +3,13 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
-import { Badge, Face, pictureFor } from '@/components/Picture';
-import { Button, Card, Empty, Heading, Item, Note, OrSay, Pair, Problem, RoundButton, s, Screen, T } from '@/components/ui';
+import { Badge, Face, Picture, pictureFor } from '@/components/Picture';
+import { Button, Card, Heading, Item, Note, OrSay, Pair, Problem, RoundButton, s, Screen, T } from '@/components/ui';
 import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { color, type Tint, tint } from '@/lib/theme';
 import type { Need, Order } from '@/lib/types';
-import { capital } from '@/lib/words';
+import { both, capital } from '@/lib/words';
 
 const tints: Tint[] = ['yellow', 'blue', 'lavender', 'pink', 'green'];
 const called = (n: Need) => [capital(n.item), n.quantity].filter(Boolean).join(', ');
@@ -17,7 +17,8 @@ const called = (n: Need) => [capital(n.item), n.quantity].filter(Boolean).join('
 export default function Needs() {
   const router = useRouter();
   const needs = useData<Need[]>('/needs', 5000);
-  const { find, me } = useFamily();
+  const { people, find, me } = useFamily();
+  const asked = people.filter((p) => !p.me && p.has_phone && p.call_time).map((p) => p.name);
   const { busy, problem, run } = useAction();
   const all = needs.data ?? [];
   const open = all.filter((n) => n.status === 'open');
@@ -31,7 +32,17 @@ export default function Needs() {
   return (
     <Screen title="Shop" detail="Everything the family needs" right={<RoundButton icon="plus" label="Add something" onPress={() => router.push('/need/add')} />} {...needs} onRefresh={needs.refresh}>
       <Problem text={problem} />
-      {!open.length && !taken.length && <Empty title="Nothing needed right now" detail="Add something with the plus, or tell Pal “The rice is over.”" />}
+      <View style={s.wrap}>
+        {([['/shop/usuals', 'Usuals'], ['/shop/monthly', 'Monthly'], ['/shop/spending', 'Spending']] as const).map(([href, name]) => <Pressable key={href} accessibilityRole="button" onPress={() => router.push(href)} style={({ pressed }) => [s.choice, pressed && s.pressed]}><T v="label">{name}</T></Pressable>)}
+      </View>
+      {needs.data && !open.length && !taken.length && (
+        <View style={{ alignItems: 'center', gap: 14, paddingVertical: 26 }}>
+          <View style={{ width: 190, height: 190, borderRadius: 95, backgroundColor: tint.yellow, alignItems: 'center', justifyContent: 'center' }}><Picture name="groceries" width={122} /></View>
+          <T v="hero" center accessibilityRole="header" style={{ fontSize: 30, lineHeight: 38 }}>Nothing needed today</T>
+          <T soft center style={{ fontSize: 18 }}>{asked.length ? `Pal will ask ${both(asked)} again on their next call.` : 'Whatever anyone runs out of shows here.'}</T>
+        </View>
+      )}
+      {needs.data && !open.length && !taken.length && <Button icon="plus" title="Add something" onPress={() => router.push('/need/add')} />}
       {open.length > 0 && <Heading>Who can get this?</Heading>}
       {open.map((n, i) => (
         <Card key={n.id} tint={tints[i % tints.length]} style={{ paddingVertical: 14 }}>
@@ -66,8 +77,7 @@ export default function Needs() {
           })}
         </Card>
       )}
-      <OrSay>Or say “Pal, we need sugar at home.”</OrSay>
-
+      <OrSay>{open.length ? 'Or say “Pal, we need sugar at home.”' : 'Or say “Pal, we’re out of coffee.”'}</OrSay>
     </Screen>
   );
 }

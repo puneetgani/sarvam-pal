@@ -8,7 +8,7 @@ import { useAction, useData, useFamily } from '@/hooks/useData';
 import { api } from '@/lib/api';
 import { color } from '@/lib/theme';
 import type { Order } from '@/lib/types';
-import { ago } from '@/lib/when';
+import { ago, slotWords } from '@/lib/when';
 import { both, capital } from '@/lib/words';
 
 /** A list someone sent to a shop. Pal only knows what the family tells it, so each step is a tap. */
@@ -20,6 +20,7 @@ export default function OrderScreen() {
   const { busy, problem, run } = useAction();
   const [missing, setMissing] = useState<string[] | null>(null);
   const [bill, setBill] = useState<string | null>(null);
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [loved, setLoved] = useState(false);
   const o = order.data;
   const who = find(o?.for_id);
@@ -51,8 +52,11 @@ export default function OrderScreen() {
       </Sheet>
       <Sheet title="What did it come to?" open={bill !== null} onClose={() => setBill(null)}>
         <Field label="Total on the bill, in rupees" value={bill ?? ''} onChangeText={(t) => setBill(t.replace(/\D/g, '').slice(0, 7))} keyboardType="number-pad" autoFocus />
+        {o && o.items.length > 0 && <T v="label">What was each one? You can leave these out.</T>}
+        {o?.items.map((x) => <Field key={x.need_id} label={[capital(x.item), x.quantity].filter(Boolean).join(', ')} value={prices[x.need_id] ?? ''} onChangeText={(t) => setPrices({ ...prices, [x.need_id]: t.replace(/\D/g, '').slice(0, 6) })} keyboardType="number-pad" placeholder="₹" />)}
+        <T v="small" soft>Prices show under Usuals and Monthly. The total goes in What we spent.</T>
         <Problem text={problem} />
-        <Button title="Save" busy={busy === 'bill'} disabled={!bill} onPress={() => step('bill', { bill: Number(bill) })} />
+        <Button title="Save" busy={busy === 'bill'} disabled={!bill} onPress={() => step('bill', { bill: Number(bill), prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v).map(([k, v]) => [k, Number(v)])) })} />
       </Sheet>
     </>
   );
@@ -68,7 +72,7 @@ export default function OrderScreen() {
         <Problem text={problem} />
         {loved ? <Done title={`Pal will tell ${theirs}`} /> : theirs !== 'You' && <Button title={`Send ${theirs} some love`} busy={busy === 'love'} onPress={() => run('love', async () => { await api.post('/messages', { to: [o.for_id], text: 'Glad it reached you. Lots of love!' }); setLoved(true); })} />}
         <Button look="white" title="Done" onPress={() => router.dismissTo('/needs')} />
-        <Button look="white" tone={color.coralDeep} style={{ backgroundColor: 'transparent' }} title="Something was missing" onPress={() => setMissing([])} />
+        <Button look="white" tone={color.coralDeep} style={{ backgroundColor: 'transparent' }} title="Something was wrong" onPress={() => router.push({ pathname: '/order/wrong/[id]', params: { id } })} />
         {sheets}
       </Screen>
     );
@@ -84,6 +88,7 @@ export default function OrderScreen() {
             { title: 'Out for delivery', detail: o.out_at ? ago(o.out_at) : 'Tap below when the shop says so', done: !!o.out_at },
             { title: 'It arrived', detail: 'Anyone in the family can say so', done: false },
           ]} />
+          {(o.address || !!o.slot_day) && <Card><Item left={<Badge name="house" size={48} fill="#C6E0FA" />} title={slotWords(o.slot_day, o.slot_time) || `To ${o.address?.label}`} detail={[o.address && o.slot_day ? `To ${o.address.label}` : o.address?.text, o.door_note].filter(Boolean).join('. ')} /></Card>}
           <Card label={billLine ?? ''} onPress={() => setBill(String(o.bill ?? ''))}><Item left={<Badge name="wallet" size={48} fill="#CFE8D0" />} title={billLine ?? ''} detail="Tap to add or change the total" /></Card>
           <Problem text={problem} />
           <Button title="It arrived" busy={busy === 'arrived'} onPress={() => step('arrived', { status: 'arrived' })} />
@@ -91,6 +96,7 @@ export default function OrderScreen() {
             {!o.out_at ? <Button look="line" title="It’s on the way" busy={busy === 'out'} onPress={() => step('out', { status: 'out' })} /> : <Button look="line" title="Some is missing" onPress={() => setMissing([])} />}
             {mine && <Button look="line" tone={color.coralDeep} title="Take it back" onPress={cancel} />}
           </Pair>
+          <Pair><Button look="line" title="Change the time" onPress={() => router.push({ pathname: '/order/change/[id]', params: { id } })} /><Button look="line" title="Something’s sold out" onPress={() => router.push({ pathname: '/order/swap/[id]', params: { id } })} /></Pair>
           <T v="small" soft center>Pal can’t see the shop’s side. It shows what your family tells it.</T>
         </>
       )}

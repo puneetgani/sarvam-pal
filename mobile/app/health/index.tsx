@@ -73,7 +73,7 @@ export default function HealthScreen() {
               <T v="label" tone={color.teal}>{h.medicines.length ? 'See the week, or change the list' : 'Add a medicine'}</T>
             </Pressable>
           </Card>
-          <Row tint="blue" picture="calendar" title={h.next_visit ? `Next visit: ${dayName(h.next_visit.starts_at, true)}, ${clock(h.next_visit.starts_at)}` : 'No visit planned'} detail={h.next_visit ? [h.next_visit.title, h.next_visit.place].filter(Boolean).join(', ') : 'Tap to add one'} onPress={() => router.push(h.next_visit ? { pathname: '/visit/[id]', params: { id: h.next_visit.id } } : { pathname: '/event/add', params: { kind: 'visit', person: id ?? '' } })} />
+          <Row tint="blue" picture="calendar" title={h.next_visit ? `Next visit: ${dayName(h.next_visit.starts_at, true)}, ${clock(h.next_visit.starts_at)}` : 'No visit planned'} detail={h.next_visit ? [h.next_visit.title, h.next_visit.place].filter(Boolean).join(', ') : 'Find a time and book one'} onPress={() => router.push(h.next_visit ? { pathname: '/visit/[id]', params: { id: h.next_visit.id } } : { pathname: '/visit/book', params: { person: id ?? '' } })} />
           {h.care.length > 0 && (
             <Card style={{ paddingVertical: 10, gap: 0 }}>
               <T v="strong" style={{ fontSize: 18, minHeight: 32 }}>Care at home</T>
@@ -95,6 +95,10 @@ export default function HealthScreen() {
             <Button look="line" title="Scan prescription" onPress={() => scan('prescription')} />
           </Pair>
           <Button look="line" icon="scan" title="Add a hospital discharge summary" onPress={() => scan('discharge')} />
+          <Pair>
+            <Button look="line" title="Emergency card" onPress={() => router.push({ pathname: '/health/card', params: { person: id ?? '' } })} />
+            <Button look="line" title="BP at home" onPress={() => router.push({ pathname: '/health/bp', params: { person: id ?? '' } })} />
+          </Pair>
           <OrSay>{mine ? 'Or say “Pal, I took my medicine.”' : `Or say “Pal, did ${person?.name} take the medicine?”`}</OrSay>
         </>
       )}
